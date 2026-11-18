@@ -1,0 +1,38 @@
+{
+  "status": "Course teaching extract; development split; proposed fair-use basis",
+  "rights_basis": "Proposed U.S. fair use for the documented Lab 2 activity, to the extent copyright applies",
+  "source_license": "No explicit source-data licence established; no blanket downstream licence granted",
+  "upstream_sha256": "0e5893329d8b93cefecc571777672028290ab69865718020c78c7284f291aece",
+  "upstream_url": "http://www.minethatdata.com/Kevin_Hillstrom_MineThatData_E-MailAnalytics_DataMiningChallenge_2008.03.20.csv",
+  "rows": 15933,
+  "split": "development only",
+  "split_rule": "SHA256 lab2-hillstrom-v1:<zero-based-source-row-index>, first 8 hex digits mod4 == 1",
+  "file": "hillstrom_development.csv.gz",
+  "bytes": 13793,
+  "sha256": "39baadb617673ed5169237982940680ae63d088e410c9ae0dca688a76f414b70",
+  "columns": {
+    "mens": "Historical mens merchandise purchase indicator, not gender",
+    "womens": "Historical womens merchandise purchase indicator, not gender",
+    "action": "Original assigned campaign, renamed from segment",
+    "visit": "Original two-week website visit indicator"
+  },
+  "assignment_probability": {
+    "value": 0.3333333333333333,
+    "basis": "documented equal random assignment, not a measured propensity column"
+  },
+  "transformations": [
+    "Keep predesignated development rows in original order",
+    "Keep four fields and rename segment to action",
+    "No reward filtering, imputation, fitted policies or synthetic outcomes"
+  ],
+  "exclusions": [
+    "Training customers",
+    "Reserved evaluation customers",
+    "Spending/purchases and other unused attributes",
+    "Solutions, keys, pilot outputs"
+  ],
+  "candidate": "Womens E-Mail if womens=1 and mens=0, otherwise Mens E-Mail",
+  "baseline": "Always Mens E-Mail",
+  "reward": "visit",
+  "planning_target": "Hypothetical +5 visits/1000; selected after development inspection and before reserved evaluation"
+}
