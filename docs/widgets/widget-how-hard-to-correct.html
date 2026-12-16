@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How hard should you correct?</title>
+<!--
+  Decision-Making 3x U1, mid-lecture in 3.2 after the segment that solves discrete-time LQR by the backward
+  Riccati recursion (deck slides 25-31 of the supplied control deck; placement waits for the 3.2 cut, CORE-1).
+  Adapted from the other agent's prototype outputs/blocked-build-assets-2026-12-16/control/. Scalar system
+  x' = 1.15 x + u from x = 4, cost sum of x^2 + r u^2 over 12 steps plus x^2 at the end; B = 1, Q = 1, Qf = 1.
+  Opens on the reference run (r = 1) only (WP-19); the learner predicts how r = 10 changes the first correction
+  and the state after 6 steps before the run is drawn (WP-3); then any of four penalties can be compared.
+  Values: r = 1 first correction 2.99, state after 6 steps 0.02; r = 10: 1.71 and 0.59. At r = 40 the state turns
+  back up over the last steps, because a correction late in the horizon is not worth its cost.
+  Check: _workfiles/practice/drafts/m3_correct_check.xml (make_widget_checks.py).
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--ref:#5b6770;--sel:#A31F34;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:60rem;margin:0 auto;padding:clamp(1rem,4vw,2rem)}
+  h1{font-size:clamp(1.4rem,3vw,1.9rem);line-height:1.2;margin:0 0 .5rem}
+  h2{font-size:1rem;margin:0 0 .2rem}
+  p{margin:.4rem 0}
+  .prompt{max-width:70ch;color:var(--mute)}
+  .model{margin:.4rem 0 .9rem;padding:.6rem .9rem;border-left:4px solid #A31F34;background:#f6f4f4;max-width:70ch}
+  button{font:inherit;min-height:44px;padding:.35rem .9rem;border-radius:.45rem;border:1px solid #A31F34;background:#fff;color:#A31F34;cursor:pointer}
+  button[aria-pressed=true],button.primary{background:#A31F34;color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:.6rem 0}
+  .plots section{border:1px solid var(--line);border-radius:.7rem;padding:.6rem .7rem}
+  canvas{display:block;width:100%;height:190px}
+  .key{font-size:.9rem;color:var(--mute);margin:.2rem 0 0}
+  .key span{display:inline-block;width:1.6em;vertical-align:middle;margin:0 .35em 0 .9em;border-top:3px dashed var(--ref)}
+  .key span.s{border-top:3px solid var(--sel)}
+  fieldset{border:1px solid var(--line);border-radius:.6rem;padding:.4rem .8rem .6rem;margin:.5rem 0}
+  legend{font-weight:600;padding:0 .3rem}
+  fieldset label{display:inline-flex;align-items:center;gap:.35rem;margin:.2rem 1rem .2rem 0;min-height:36px;cursor:pointer}
+  .row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.6rem}
+  #verdict{max-width:70ch}
+  #verdict p{margin:.35rem 0}
+  .sum{font-weight:600}
+  details{margin-top:.8rem}
+  table{border-collapse:collapse;font-size:.9rem;margin-top:.4rem;font-variant-numeric:tabular-nums}
+  th,td{text-align:right;padding:.2rem .6rem;border-bottom:1px solid var(--line)}
+  [hidden]{display:none!important}
+  @media(max-width:600px){.plots{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>How hard should you correct?</h1>
+  <p class="prompt">A system drifts away from zero unless you push it back, and every push costs something. The penalty on control effort sets how much each push costs compared with being away from zero.</p>
+  <p class="model">Start at x = 4. Each step, x becomes 1.15 x + u, where u is your correction. The controller picks u to minimize the sum of x² + penalty × u² over 12 steps, plus x² at the end. The dashed line is the run with penalty 1.</p>
+
+  <div class="plots">
+    <section><h2>State x over time</h2><canvas id="state" role="img"></canvas></section>
+    <section><h2>Size of the correction |u| at each step</h2><canvas id="effort" role="img"></canvas></section>
+  </div>
+  <p class="key" id="key"><span></span>penalty 1<span class="s" id="key-sel" hidden></span><b id="key-sel-label" hidden></b></p>
+
+  <div id="pre">
+    <p><b>The penalty rises from 1 to 10. Predict before you look.</b></p>
+    <fieldset><legend>The first correction will be</legend>
+      <label><input type="radio" name="first" value="larger"> larger</label>
+      <label><input type="radio" name="first" value="same"> about the same</label>
+      <label><input type="radio" name="first" value="smaller"> smaller</label>
+    </fieldset>
+    <fieldset><legend>After 6 steps, the state will be</legend>
+      <label><input type="radio" name="later" value="closer"> closer to zero</label>
+      <label><input type="radio" name="later" value="same"> about the same</label>
+      <label><input type="radio" name="later" value="farther"> farther from zero</label>
+    </fieldset>
+    <div class="row"><button type="button" id="show" class="primary" disabled>Show penalty 10</button></div>
+  </div>
+
+  <div id="verdict" aria-live="polite"></div>
+
+  <div id="post" hidden>
+    <div class="row" role="group" aria-label="Penalty on control effort"><span>Compare a penalty:</span>
+      <button type="button" data-r="0.05" aria-pressed="false">0.05</button>
+      <button type="button" data-r="1" aria-pressed="false">1</button>
+      <button type="button" data-r="10" aria-pressed="true">10</button>
+      <button type="button" data-r="40" aria-pressed="false">40</button>
+    </div>
+    <p class="sum" id="sum" role="status"></p>
+    <details><summary>Step-by-step values</summary>
+      <table><thead><tr><th scope="col">Step</th><th scope="col">x, penalty 1</th><th scope="col" id="th-x">x, selected</th><th scope="col">|u|, penalty 1</th><th scope="col" id="th-u">|u|, selected</th></tr></thead><tbody id="values"></tbody></table>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+const STEPS = 12, A = 1.15, X0 = 4;
+const get = id => document.getElementById(id);
+
+// Backward Riccati recursion for the scalar case, then the forward run.
+function run(r) {
+  let p = 1;                                   // terminal weight on x^2
+  const gain = [];
+  for (let k = STEPS - 1; k >= 0; k--) {
+    gain[k] = A * p / (r + p);
+    p = 1 + A * A * p * r / (r + p);
+  }
+  const x = [X0], u = [];
+  for (const g of gain) { u.push(-g * x.at(-1)); x.push(A * x.at(-1) + u.at(-1)); }
+  return {x, effort: u.map(Math.abs)};
+}
+const PENALTIES = [0.05, 1, 10, 40];
+const REF = run(1);
+const ALL = PENALTIES.map(run);
+const xMax = Math.ceil(Math.max(...ALL.flatMap(c => c.x)));
+const uMax = Math.ceil(Math.max(...ALL.flatMap(c => c.effort)));
+
+let selected = null;                           // penalty drawn in red, null before the reveal
+const f2 = v => v.toFixed(2);
+
+function chart(id, ref, sel, max, label) {
+  const cv = get(id);
+  const w = Math.max(150, cv.clientWidth), h = Math.max(130, cv.clientHeight), dpr = window.devicePixelRatio || 1;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr);
+  const X = s => 34 + s / STEPS * (w - 46), Y = v => h - 24 - v / max * (h - 36);
+  ctx.font = "12px system-ui"; ctx.lineWidth = 1;
+  const ticks = max <= 6 ? max : 4;
+  for (let t = 0; t <= ticks; t++) {
+    const v = max * t / ticks;
+    ctx.strokeStyle = "#e1e7eb"; ctx.beginPath(); ctx.moveTo(X(0), Y(v)); ctx.lineTo(X(STEPS), Y(v)); ctx.stroke();
+    ctx.fillStyle = "#3d4f5c"; ctx.fillText(v.toFixed(1), 2, Y(v) + 4);
+  }
+  for (const s of [0, 3, 6, 9, 12]) ctx.fillText(String(s), X(s) - 3, h - 6);
+  const line = (vals, color, dash) => {
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.setLineDash(dash);
+    vals.forEach((v, i) => i ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v))); ctx.stroke();
+  };
+  line(ref, "#5b6770", [6, 5]);
+  if (sel) line(sel, "#A31F34", []);
+  ctx.setLineDash([]);
+  cv.setAttribute("aria-label", label);
+}
+
+function draw() {
+  const sel = selected === null ? null : run(selected);
+  const listX = c => c.x.map(f2).join(", "), listU = c => c.effort.map(f2).join(", ");
+  chart("state", REF.x, sel && sel.x, xMax,
+    "State from step 0 to 12. Penalty 1: " + listX(REF) + (sel ? ". Penalty " + selected + ": " + listX(sel) : "") + ".");
+  chart("effort", REF.effort, sel && sel.effort, uMax,
+    "Correction size from step 0 to 11. Penalty 1: " + listU(REF) + (sel ? ". Penalty " + selected + ": " + listU(sel) : "") + ".");
+  get("key-sel").hidden = get("key-sel-label").hidden = !sel;
+  get("key-sel-label").textContent = sel ? "penalty " + selected : "";
+  if (!sel) return;
+  const sq = v => v.reduce((s, a) => s + a * a, 0);
+  get("sum").textContent = `Penalty ${selected}: first correction ${f2(sel.effort[0])}, state after 6 steps ${f2(sel.x[6])}, ` +
+    `state at the end ${f2(sel.x[STEPS])}. Total x² ${f2(sq(sel.x))} and total u² ${f2(sq(sel.effort))}, ` +
+    `against ${f2(sq(REF.x))} and ${f2(sq(REF.effort))} with penalty 1.`;
+  get("th-x").textContent = "x, penalty " + selected; get("th-u").textContent = "|u|, penalty " + selected;
+  get("values").replaceChildren(...sel.x.map((v, i) => {
+    const tr = document.createElement("tr");
+    const cells = [String(i), f2(REF.x[i]), f2(v), i < STEPS ? f2(REF.effort[i]) : "end", i < STEPS ? f2(sel.effort[i]) : "end"];
+    cells.forEach((c, k) => { const td = document.createElement(k ? "td" : "th"); if (!k) td.scope = "row"; td.textContent = c; tr.append(td); });
+    return tr;
+  }));
+}
+
+const picked = name => (document.querySelector(`input[name=${name}]:checked`) || {}).value;
+document.querySelectorAll("#pre input").forEach(i => i.addEventListener("change", () => {
+  get("show").disabled = !(picked("first") && picked("later"));
+}));
+
+function compare(a, b) { return Math.abs(a - b) <= 0.1 * Math.max(a, b) ? "same" : null; }
+get("show").addEventListener("click", () => {
+  const ten = run(10);
+  const firstTruth = compare(ten.effort[0], REF.effort[0]) || (ten.effort[0] > REF.effort[0] ? "larger" : "smaller");
+  const laterTruth = compare(Math.abs(ten.x[6]), Math.abs(REF.x[6])) || (Math.abs(ten.x[6]) < Math.abs(REF.x[6]) ? "closer" : "farther");
+  const words = {larger: "larger", same: "about the same", smaller: "smaller", closer: "closer to zero", farther: "farther from zero"};
+  const mark = (g, t) => g === t ? "Your prediction holds." : `You predicted ${words[g]}.`;
+  selected = 10;
+  get("pre").hidden = true; get("post").hidden = false;
+  get("verdict").innerHTML =
+    `<p><b>First correction:</b> ${words[firstTruth]}, ${f2(ten.effort[0])} against ${f2(REF.effort[0])}. ${mark(picked("first"), firstTruth)}</p>` +
+    `<p><b>After 6 steps:</b> ${words[laterTruth]}, ${f2(ten.x[6])} against ${f2(REF.x[6])}. ${mark(picked("later"), laterTruth)}</p>` +
+    `<p>A dearer correction buys less of it at each step, so the state is left farther out for longer. Try penalty 40 and watch the last few steps.</p>`;
+  draw();
+  document.querySelector("#post button[data-r='10']").focus();
+});
+
+document.querySelectorAll("#post button[data-r]").forEach(b => b.addEventListener("click", () => {
+  selected = Number(b.dataset.r);
+  document.querySelectorAll("#post button[data-r]").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+  draw();
+}));
+window.addEventListener("resize", draw);
+draw();
+</script>
+</body>
+</html>
