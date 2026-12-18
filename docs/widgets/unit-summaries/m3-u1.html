@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to design feedback?</title>
+<!--
+  6.7205.3x Module 3, Unit 1 summary (lectures 3.1–3.2). TA draft, 2026-12-17. Code base: m1-u2.html (generator, _spec/).
+  Source: Pablo's deck Lecture_13.pptx (workflow xlsx -5, rows 3.1 and 3.2), 54 slides, none hidden. 3.1 = slides 1–22
+  (recap 22; 23 is blank), 3.2 = slides 24–54. Equations from the slides' OMML text, 2026-12-17.
+  Title: slide 6, "Synthesis: How to design feedback schemes to yield the desired properties?"
+    1 Stability  slides 8–13: Lyapunov function "Nonnegative ... Decrease along trajectories" (10); discrete time
+                 V(f(x_k)) < V(x_k) (13); linear system with quadratic V reduces to LMIs (12). The discrete-time LMI
+                 A^T P A − P < 0 is the slide 12/13 instantiation, written out here (not printed on the slides).
+    2 Feedback   slides 15, 19: "Open Loop (Plan) Fixed action sequence as a function of time. Does not adapt to changed
+                 circumstances." "Closed Loop (Policy) Uses feedback ... Can respond to disturbances (e.g., perturbations,
+                 wind gusts,...)"
+    3 LQR        slides 26, 28–31: Riccati recursion S_k = A^T(S − S B (B^T S B + R)^−1 B^T S)A + Q, u_k = −(B^T S B + R)^−1
+                 B^T S A x_k (30); stationary ARE, "makes A − BK a Schur stable matrix" (31); key insight: quadratic under
+                 partial minimization stays quadratic, optimum linear (29)
+    4 Kalman     slides 33–36: "balance information obtained from noisy measurements, against the predictions we can make
+                 based on dynamics" (35); stationary P = APA^T + W − APC^T(CPC^T + V)^−1 CPA^T, L = APC^T(CPC^T + V)^−1 (36)
+  Closing: slide 54's recap.
+  Illustrative (not from the slides): step 1's A = [[0.5, 2], [0, 0.5]] from (0, 1), P from A^T P A − P = −I; steps 2–3's
+  scalar system x_{k+1} = 1.2 x_k + u_k, Q = R = 1, T = 10, terminal penalty 1, from x0 = 1; step 2's gust (+1 before
+  step 5); step 4's system x_{k+1} = 0.95 x_k + w_k, y_k = x_k + v_k, W = 0.1, V = 1, 100 steps, seeded noise.
+  Previews: m3_ps1_p2 (step 3: a controller that pays for effort does not cancel the error), m3_ps1_p3 (step 4: filtering
+  noisy readings). m3_ps1_p1 (the value of waiting) has no step here; its slide anchor is still open.
+-->
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{--ink:#1d292b;--muted:#5a676a;--line:#cfd7d5;--paper:#f7f8f5;--a:#a31f34;--grey:#7b8785;--bad:#7d2a33;--curve:#3d4a4d;
+        --grad:#8e3b74;--grad-w:#f6eaf2;--geo:#267153;--geo-w:#e8f3ec;--samp:#684a8f;--samp-w:#f0ebf7;
+        --curv:#9a5b00;--curv-w:#fff2d9;--mom:#006b68;--mom-w:#e4f3f1;--adapt:#245a7a;--adapt-w:#e4eef5}
+  body{margin:0;padding:18px 16px 26px;background:var(--paper);color:var(--ink);font:16px/1.45 Arial,Helvetica,sans-serif}
+  main{max-width:840px;margin:auto}
+  button{font:inherit;cursor:pointer}button:disabled{cursor:default;opacity:.45}
+  button:focus-visible,h2:focus-visible{outline:3px solid #176ca5;outline-offset:3px}
+  [hidden]{display:none!important}
+  [data-tone="grad"]{--tone:var(--grad);--wash:var(--grad-w)}[data-tone="geo"]{--tone:var(--geo);--wash:var(--geo-w)}
+  [data-tone="samp"]{--tone:var(--samp);--wash:var(--samp-w)}[data-tone="curv"]{--tone:var(--curv);--wash:var(--curv-w)}
+  [data-tone="mom"]{--tone:var(--mom);--wash:var(--mom-w)}[data-tone="adapt"]{--tone:var(--adapt);--wash:var(--adapt-w)}
+  .eyebrow{margin:0 0 3px;color:var(--a);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+  h1{margin:0 0 14px;font:500 clamp(28px,5vw,38px)/1.1 Georgia,"Times New Roman",serif}
+  .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .step{display:grid;justify-items:center;gap:1px;padding:7px 4px;border:1px solid var(--line);border-top:4px solid var(--tone);border-radius:4px;background:#fff;color:#4a5659;font-size:14px}
+  .step b{font:700 12px "Courier New",monospace;color:var(--tone)}
+  .step[aria-selected="true"]{background:var(--wash);border-color:var(--tone);color:var(--ink);font-weight:700}
+  .stage{position:relative;padding:20px 20px 18px;border:1px solid var(--line);border-top:5px solid var(--tone);border-radius:8px;background:#fff}
+  .kicker{margin:0 0 2px;color:var(--tone);font:700 13px "Courier New",monospace;text-transform:uppercase}
+  h2{margin:0 0 14px;font:500 clamp(22px,4.2vw,29px)/1.22 Georgia,"Times New Roman",serif}
+  h2 .m,.m{font-family:"Courier New",monospace;font-size:.92em}
+
+  .plot{display:block;width:100%;height:auto;max-width:640px;margin:0 auto}
+  .plot text{font:12px Arial,sans-serif;fill:var(--muted)}
+  .plot .axis{stroke:#b9c2c0;stroke-width:1}
+  .plot .path{fill:none;stroke-width:1.8}
+  .plot .path.thin{stroke-width:1}
+  .plot .path.bad{stroke:var(--bad)}.plot .path.good{stroke:var(--tone)}
+  .plot .pt{stroke:#fff;stroke-width:1}
+  .plot .pt.bad{fill:var(--bad)}.plot .pt.good{fill:var(--tone)}
+  .plot .ring{fill:none;stroke:#d5dcda;stroke-width:1}
+  .plot .lbl{font-weight:700}
+  .plot .note{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}.plot .lbl.bad{fill:var(--bad)}.plot .lbl.good{fill:var(--tone)}
+  .plot .star{fill:var(--ink)}
+  .plot .grid{stroke:#eef1f0;stroke-width:1}
+  .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+  .pair figure{margin:0}.pair figcaption{font-size:13px;color:var(--muted);text-align:center}
+  table.iter{margin-top:14px}table.iter th.r-gd,table.iter th.r-new,table.iter th.r-alt,table.iter th.r-rms{text-align:center;border-bottom:2px solid currentColor}
+  table.log{margin:8px auto 0;border-collapse:collapse;font:14px "Courier New",monospace}
+  table.log th,table.log td{padding:3px 12px;border-bottom:1px solid var(--line);text-align:right}
+  table.log th{font:700 12px Arial,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  table.log td.b{color:var(--tone);font-weight:700}
+  table.log td.neg{color:var(--bad);font-weight:700}
+  .tablewrap{overflow-x:auto}
+
+  /* races: player, scoreboard, racer colours */
+  .player{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;margin:6px 0 0}
+  .player button{min-height:40px;min-width:44px;padding:6px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+  .player button[data-act="play"]{min-width:86px;border-color:var(--tone);color:var(--tone);font-weight:700}
+  .player .pk{min-width:12em;color:var(--muted);font:14px "Courier New",monospace;text-align:center}
+  table.board{width:100%;margin:10px 0 0;border-collapse:collapse;font:14px/1.35 "Courier New",monospace}
+  table.board th{padding:4px 8px;border-bottom:2px solid var(--line);color:var(--muted);font:700 12px Arial,sans-serif;text-align:left}
+  table.board td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.board td.num{text-align:right;white-space:nowrap;font-weight:700}
+  table.board th.num{text-align:right}
+  table.board .who{font:700 14px Arial,sans-serif;white-space:nowrap}
+  table.board .rule{color:var(--muted);font-size:13px}
+  .sw{display:inline-block;width:18px;height:0;margin:0 6px 3px 0;border-top:3px solid;vertical-align:middle}
+  .r-gd{color:var(--bad)}.r-new{color:var(--tone)}.r-alt{color:#24333a}
+  .r-rms{color:#6a3d8f}
+  .sw.r-alt{border-top-style:dashed}.sw.r-rms{border-top-style:dotted}
+  .plot .rp.r-rms{stroke:#6a3d8f;stroke-dasharray:2 3}.plot .rd.r-rms{fill:#6a3d8f}.plot .rc.r-rms{stroke:#6a3d8f}.plot .lbl.r-rms{fill:#6a3d8f}
+  .plot .leg{fill:#fff;fill-opacity:.92;stroke:#cfd7d5}
+  .plot .rp{fill:none;stroke-width:1.8}.plot .rp.r-gd{stroke:var(--bad)}.plot .rp.r-new{stroke:var(--tone)}.plot .rp.r-alt{stroke:#24333a;stroke-dasharray:5 3}
+  .plot .rd{stroke:#fff;stroke-width:1}.plot .rd.r-gd{fill:var(--bad)}.plot .rd.r-new{fill:var(--tone)}.plot .rd.r-alt{fill:#24333a}
+  .plot .rc{fill:none;stroke-width:2}.plot .rc.r-gd{stroke:var(--bad)}.plot .rc.r-new{stroke:var(--tone)}.plot .rc.r-alt{stroke:#24333a}
+  .plot .fn{fill:none;stroke:var(--curve);stroke-width:2}
+  .plot .tri{fill:#f3f6f5;stroke:var(--curve);stroke-width:1.5}
+  .plot .lbl.r-gd{fill:var(--bad)}.plot .lbl.r-new{fill:var(--tone)}.plot .lbl.r-alt{fill:#24333a}
+  details.src{margin:8px 0 0;font-size:14px;color:var(--muted)}details.src summary{cursor:pointer;min-height:32px}
+
+  .verdict{margin:16px 0 6px;font:21px/1.32 Georgia,"Times New Roman",serif}
+  .verdict.problem{color:var(--bad)}.verdict.fixed{color:var(--tone)}
+  .changed{margin:4px 0 14px;padding:12px 14px;border-left:5px solid var(--tone);background:var(--wash);font:18px/1.42 Georgia,"Times New Roman",serif}
+  .changed b{display:block;margin-bottom:2px;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .act{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .go{display:inline-grid;justify-items:start;gap:1px;min-height:52px;padding:8px 18px;border:2px solid var(--tone);border-radius:7px;background:var(--tone);color:#fff;font-size:17px;font-weight:700}
+  .go small{font-size:12px;font-weight:400;opacity:.85}
+  .again{min-height:44px;padding:8px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+
+  .pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+  .pager button{min-height:46px;padding:8px 14px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:15px}
+  .pcount{color:#5b686b;font:13px "Courier New",monospace}
+
+  .calc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 18px;margin:10px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--tone);border-radius:4px;background:#fbfcfb;font:14px/1.5 "Courier New",monospace}
+  .calc h3{grid-column:1/-1;margin:0;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .calc ol{margin:0;padding:0 0 0 1.4em}.calc li{margin:0}
+  .calc .now{align-self:start;padding:6px 10px;border-radius:4px;background:var(--wash);color:var(--ink)}
+  .calc .now b{color:var(--tone)}.calc .now .bad{color:var(--bad);font-weight:700}
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+  @media(max-width:640px){
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+    body{padding:12px 8px 22px}.stage{padding:15px 11px}
+    .verdict{font-size:18px}.changed{font-size:16px}
+    .steps{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .step{font-size:12px}.wide{display:none}
+    .pair{grid-template-columns:minmax(0,1fr)}
+    .plot text{font-size:17px}
+    table.log{font-size:12px}table.log th,table.log td{padding:3px 6px}
+    table.board tr:first-child{display:none}table.board tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;padding:6px 0;border-bottom:1px solid var(--line)}table.board td{border:0;padding:1px 0}table.board td.who{flex:1 0 100%;font-size:13px}table.board td.rule{flex:1 0 100%;font-size:12px}table.board td.num{font-size:13px}table.board td.num::before{content:attr(data-l) " ";color:var(--muted);font-weight:400}
+  }
+  @media(max-width:430px){.step{font-size:11px;padding:6px 2px}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+  .closing{margin:16px 2px 4px;color:var(--muted);font:italic 17px/1.45 Georgia,serif}
+
+  .explain{margin:-4px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .explain p{margin:0}.explain p+p{margin-top:8px}
+  .explain b{color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;margin-right:6px}
+  .calc .why .why-list{margin:6px 0 0;padding-left:22px}.calc .why .why-list li{margin:3px 0}
+  .calc .why{grid-column:1/-1;margin:2px 0 8px;font:17px/1.45 Georgia,"Times New Roman",serif;color:var(--ink,#1d292b)}
+  .calc ol:empty{display:none}.calc .tablewrap,.calc .tablewrap+*{grid-column:1/-1}.calc .tablewrap{margin-top:6px}
+  .act{margin-top:14px}
+  [data-tone="intro"]{--tone:#3b4a4c;--wash:#eef1f0}
+  .summary{margin:-4px 0 16px;font:italic 21px/1.4 Georgia,"Times New Roman",serif}
+  .defs{margin:0 0 16px;padding:0;list-style:none;display:grid;gap:8px}
+  .defs li{padding:9px 14px;border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:4px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .defs li b{display:block;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .defs .src{color:var(--muted);font:12px Arial,sans-serif}
+  table.olog{margin:8px auto 0;border-collapse:collapse;font:13px "Courier New",monospace}
+  table.olog th,table.olog td{padding:2px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  table.olog th{font:700 11px Arial,sans-serif;color:var(--muted)}
+  @media(max-width:640px){.explain,.calc .why,.defs li{font-size:16px}.summary{font-size:18px}}
+  @media(max-width:560px){.steps{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Unit 1 synthesis</p>
+  <h1>How to design feedback?</h1>
+  <nav class="steps" role="tablist" aria-label="Overview and steps">
+    <button class="step" role="tab" id="tab-o" aria-controls="stage-o" data-tone="intro"><b>0</b>Overview</button>
+    <button class="step" role="tab" id="tab-1" aria-controls="stage-1" data-tone="grad"><b>1</b>Stability</button>
+    <button class="step" role="tab" id="tab-2" aria-controls="stage-2" data-tone="geo"><b>2</b>Feedback</button>
+    <button class="step" role="tab" id="tab-3" aria-controls="stage-3" data-tone="samp"><b>3</b>LQR</button>
+    <button class="step" role="tab" id="tab-4" aria-controls="stage-4" data-tone="mom"><b>4</b>Kalman</button>
+  </nav>
+
+  <!-- 0 · Overview: summary, definitions (slide wording), the unit's main method on a simple example (illustrative) -->
+  <section class="stage" id="stage-o" role="tabpanel" aria-labelledby="tab-o" data-tone="intro">
+    <p class="kicker">0 · Overview</p>
+    <h2 tabindex="-1">Summary</h2>
+    <p class="summary">Steering a system over time with feedback, so that it stays stable and costs as little as possible.</p>
+    <ul class="defs">
+      <li><b>Definition 1: Dynamical system</b>The state of the system changes over time according to <span class="m">x<sub>k+1</sub> = f(x<sub>k</sub>, u<sub>k</sub>)</span>, where <span class="m">u<sub>k</sub></span> is the input we choose. The system is linear when <span class="m">x<sub>k+1</sub> = Ax<sub>k</sub> + Bu<sub>k</sub></span>. <span class="src">(slides 2–7)</span></li>
+      <li><b>Definition 2: Stability</b>A system is stable when all trajectories remain bounded and eventually go to zero. <span class="src">(slides 8–10)</span></li>
+      <li><b>Definition 3: Lyapunov function</b>A Lyapunov function is a nonnegative function <span class="m">V</span> of the state, with bounded level sets, that decreases along every trajectory: <span class="m">V(f(x<sub>k</sub>)) &lt; V(x<sub>k</sub>)</span>. Finding one proves that the system is stable. <span class="src">(slides 10, 13)</span></li>
+      <li><b>Definition 4: Open loop and closed loop</b>An open-loop plan fixes the whole sequence of actions in advance, as a function of time. A closed-loop policy, or controller, uses feedback: at each step it looks at the current state and decides the next action. <span class="src">(slide 15)</span></li>
+      <li><b>Definition 5: Linear quadratic regulator (LQR)</b>The LQR problem has linear dynamics and a quadratic cost, <span class="m">Σ (x<sub>k</sub>ᵀQx<sub>k</sub> + u<sub>k</sub>ᵀRu<sub>k</sub>)</span>. Its optimal policy is linear in the state, <span class="m">u<sub>k</sub> = −K<sub>k</sub>x<sub>k</sub></span>. <span class="src">(slides 26–30)</span></li>
+      <li><b>Definition 6: Riccati recursion</b>Dynamic programming for LQR uses a quadratic value function <span class="m">x<sub>k</sub>ᵀS<sub>k</sub>x<sub>k</sub></span>. The Riccati recursion computes the matrices <span class="m">S<sub>k</sub></span> and the gains <span class="m">K<sub>k</sub></span> backwards from the end of the horizon. <span class="src">(slide 30)</span></li>
+      <li><b>Definition 7: Kalman filter</b>The Kalman filter is the best estimator of the state. It balances the information in noisy measurements against the predictions we can make from the dynamics. <span class="src">(slide 35)</span></li>
+      <li><b>Definition 8: LQG and the separation principle</b>Linear quadratic Gaussian (LQG) control combines the Kalman filter with the LQR controller. The separation principle says the two can be designed separately. <span class="src">(slides 36–37)</span></li>
+    </ul>
+    <h2 tabindex="-1" style="font-size:22px">A feedback loop at work. The system <span class="m">x<sub>k+1</sub> = 1.2x<sub>k</sub> + u<sub>k</sub></span> starts at <span class="m">x<sub>0</sub> = 1</span>, and the policy <span class="m">u<sub>k</sub> = −0.8x<sub>k</sub></span> steers it back to zero (an illustrative example).</h2>
+    <svg class="plot" id="ov-plot" viewBox="0 0 640 240" role="img"></svg>
+    <div class="player" id="ov-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="tablewrap"><table class="olog" id="ov-log" aria-label="Every step of the run"></table></div>
+  </section>
+
+  <section class="stage" id="stage-1" role="tabpanel" aria-labelledby="tab-1" data-tone="grad" hidden>
+    <p class="kicker">1 · Stability</p>
+    <h2 tabindex="-1">A stable linear system <span class="m">x<sub>k+1</sub> = Ax<sub>k</sub></span> starts from <span class="m">(0, 1)</span>. Is the “energy” <span class="m">‖x‖²</span> a Lyapunov function?</h2>
+    <div class="explain"><p><b>The idea</b>A system is stable when all trajectories remain bounded and eventually go to zero. We cannot check every trajectory one by one. Instead, a Lyapunov function proves stability without computing any trajectory.</p><p><b>The example</b>Take the linear system <span class="m">x<sub>k+1</sub> = Ax<sub>k</sub></span> with <span class="m">A = [[0.5, 2], [0, 0.5]]</span>, starting from <span class="m">(0, 1)</span> (an illustrative example). Both eigenvalues of <span class="m">A</span> are 0.5, so the system is stable. A natural first guess for a Lyapunov function is the “energy” <span class="m">‖x‖²</span>.</p></div>
+    <svg class="plot" id="s-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="s-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="s-calc"><h3 id="s-calh">The issue</h3><p class="why" id="s-why">The energy <span class="m">‖x‖²</span> jumps from 1 to 4.25 after the first step. It does not decrease along this trajectory, so it cannot prove that the system is stable.</p><ol id="s-rule"></ol><p class="now" id="s-now" hidden></p><div class="tablewrap"><table class="board" id="s-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="s-go">Find a Lyapunov function<small>V(x) = xᵀPx, AᵀPA − P = −I</small></button><button type="button" class="again" id="s-again" hidden>‖x‖² again</button></div>
+  </section>
+
+  <section class="stage" id="stage-2" role="tabpanel" aria-labelledby="tab-2" data-tone="geo" hidden>
+    <p class="kicker">2 · Feedback</p>
+    <h2 tabindex="-1"><span class="m">x<sub>k+1</sub> = 1.2x<sub>k</sub> + u<sub>k</sub></span> starts at <span class="m">x<sub>0</sub> = 1</span> and runs for ten steps. A wind gust pushes the state up by 1 just before step 5.</h2>
+    <div class="explain"><p><b>The idea</b>Optimal control chooses the inputs <span class="m">u<sub>k</sub></span> that steer the system <span class="m">x<sub>k+1</sub> = f(x<sub>k</sub>, u<sub>k</sub>)</span>. A plan fixes all the inputs in advance. A policy decides each input from the state the system is in at that moment.</p><p><b>The example</b>The system <span class="m">x<sub>k+1</sub> = 1.2x<sub>k</sub> + u<sub>k</sub></span> starts at <span class="m">x<sub>0</sub> = 1</span> and runs for ten steps. Without input, the state grows by 20% each step. Just before step 5, a wind gust pushes the state up by 1 (an illustrative example).</p></div>
+    <svg class="plot" id="o-plot" viewBox="0 0 640 240" role="img"></svg>
+    <div class="player" id="o-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="o-calc"><h3 id="o-calh">The issue</h3><p class="why" id="o-why">An open-loop plan fixes the whole sequence of actions in advance, so it cannot adapt when circumstances change. This plan was computed for <span class="m">x<sub>0</sub> = 1</span> with no gust. After the gust it keeps applying the same inputs, and the state grows again, reaching <span class="m">x<sub>10</sub> = 2.49</span>.</p><ol id="o-rule"></ol><div class="tablewrap"><table class="board" id="o-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="o-go">Close the loop<small>u<sub>k</sub> = −K<sub>k</sub>x<sub>k</sub>, from the measured state</small></button><button type="button" class="again" id="o-again" hidden>Open loop again</button></div>
+  </section>
+
+  <section class="stage" id="stage-3" role="tabpanel" aria-labelledby="tab-3" data-tone="samp" hidden>
+    <p class="kicker">3 · LQR</p>
+    <h2 tabindex="-1">The same system now has the cost <span class="m">Σ (x<sub>k</sub>² + u<sub>k</sub>²) + x<sub>10</sub>²</span>. Should we cancel the error in one step?</h2>
+    <div class="explain"><p><b>The idea</b>When the dynamics are linear and the cost is quadratic, the problem is called the linear quadratic regulator (LQR). Large inputs remove the error quickly, but the inputs themselves also cost something, so the best policy balances the two.</p><p><b>The example</b>We use the same system, <span class="m">x<sub>k+1</sub> = 1.2x<sub>k</sub> + u<sub>k</sub></span>, starting at <span class="m">x<sub>0</sub> = 1</span>. The cost adds the squared state and the squared input at every step, plus a final penalty: <span class="m">Σ (x<sub>k</sub>² + u<sub>k</sub>²) + x<sub>10</sub>²</span>.</p></div>
+    <svg class="plot" id="q-plot" viewBox="0 0 640 250" role="img"></svg>
+    <div class="player" id="q-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="q-calc"><h3 id="q-calh">The issue</h3><p class="why" id="q-why">The obvious policy cancels the error in a single step with <span class="m">u<sub>0</sub> = −1.2</span>. That input alone costs 1.44, so the total cost is 2.44. Spreading the correction over several steps might cost less.</p><ol id="q-rule"></ol><p class="now" id="q-now" hidden></p><div class="tablewrap"><table class="board" id="q-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="q-go">Solve the Riccati recursion<small>backwards from k = 10</small></button><button type="button" class="again" id="q-again" hidden>Cancel in one step again</button></div>
+  </section>
+
+  <section class="stage" id="stage-4" role="tabpanel" aria-labelledby="tab-4" data-tone="mom" hidden>
+    <p class="kicker">4 · Kalman</p>
+    <h2 tabindex="-1">You only see noisy readings <span class="m">y<sub>k</sub> = x<sub>k</sub> + v<sub>k</sub></span> of a state that follows <span class="m">x<sub>k+1</sub> = 0.95x<sub>k</sub> + w<sub>k</sub></span>. Can each reading serve as the estimate?</h2>
+    <div class="explain"><p><b>The idea</b>In practice we often cannot measure the state directly. We only see noisy readings <span class="m">y<sub>k</sub> = x<sub>k</sub> + v<sub>k</sub></span>, so the controller needs an estimate of <span class="m">x<sub>k</sub></span>.</p><p><b>The example</b>The state follows <span class="m">x<sub>k+1</sub> = 0.95x<sub>k</sub> + w<sub>k</sub></span>, where <span class="m">w<sub>k</sub></span> is a small random push. Each reading adds noise of variance 1. We run for 100 steps (an illustrative example).</p></div>
+    <svg class="plot" id="k-plot" viewBox="0 0 640 250" role="img"></svg>
+    <div class="player" id="k-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="k-calc"><h3 id="k-calh">The issue</h3><p class="why" id="k-why">Taking each reading as the estimate ignores what we know about the dynamics. Its mean squared error over 100 steps is 0.806.</p><ol id="k-rule"></ol><p class="now" id="k-now" hidden></p><div class="tablewrap"><table class="board" id="k-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="k-go">Kalman filter<small>predict, then correct with the reading</small></button><button type="button" class="again" id="k-again" hidden>Readings only again</button></div>
+  </section>
+
+  <p class="closing">To recap, control is optimization over time with a single decision maker. Linear quadratic Gaussian (LQG) control is an important case that we can solve exactly. Where possible, a controller should also take robustness into account explicitly, and model predictive control (MPC) is a practical way to compute one.</p>
+  <div class="pager"><button type="button" id="prev">←<span class="wide"> Previous</span></button><span class="pcount" id="pcount">1 of 5</span><button type="button" id="next"><span class="wide" id="next-label">Next: Stability </span>→</button></div>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id)};
+  var NS="http://www.w3.org/2000/svg";
+  var REDUCED=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+  function txt(s,x,y,cls,parent,anchor){var t=el("text",{x:x,y:y,"text-anchor":anchor||"middle"},parent);if(cls)t.setAttribute("class",cls);t.textContent=s;return t}
+  function fmt(v,d){return (v<0?"−":"")+Math.abs(v).toFixed(d)}
+  function sup(e){return String(e).replace("-","⁻").replace(/[0-9]/g,function(d){return "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]})}
+  function sci(v){var a=Math.abs(v);if(a===0)return "0";if(a>=0.01&&a<1e4)return (v<0?"−":"")+a.toFixed(a>=100?0:a>=1?2:3);var e=Math.floor(Math.log10(a)),m=a/Math.pow(10,e);return (v<0?"−":"")+m.toFixed(1)+"×10"+sup(e)}
+  function commas(n){return n.toLocaleString("en-US")}
+  function verdict(){}  /* no end-of-run line (user, 2026-12-18) */
+  function clearVerdict(){}
+  var TEXT={"s": ["The energy <span class=\"m\">‖x‖²</span> jumps from 1 to 4.25 after the first step. It does not decrease along this trajectory, so it cannot prove that the system is stable.", "We need a different Lyapunov function: a nonnegative function <span class=\"m\">V</span> of the state that decreases along every trajectory, <span class=\"m\">V(f(x<sub>k</sub>)) &lt; V(x<sub>k</sub>)</span>. If we can find one, we have proved that all trajectories remain bounded and eventually go to zero. For a linear system we can look for a quadratic function <span class=\"m\">V = xᵀPx</span>. The condition on <span class=\"m\">P</span> is then a linear matrix inequality, which is a convex problem (a semidefinite program)."], "o": ["An open-loop plan fixes the whole sequence of actions in advance, so it cannot adapt when circumstances change. This plan was computed for <span class=\"m\">x<sub>0</sub> = 1</span> with no gust. After the gust it keeps applying the same inputs, and the state grows again, reaching <span class=\"m\">x<sub>10</sub> = 2.49</span>.", "A closed-loop policy, or controller, uses feedback. At each step it measures the current state and decides the next action from it. It can therefore respond to disturbances such as perturbations or wind gusts: after the gust, it simply steers the larger state back toward zero."], "q": ["The obvious policy cancels the error in a single step with <span class=\"m\">u<sub>0</sub> = −1.2</span>. That input alone costs 1.44, so the total cost is 2.44. Spreading the correction over several steps might cost less.", "Dynamic programming solves the LQR problem. We guess that the cost-to-go is quadratic in the state, and the Bellman recursion then becomes the Riccati recursion, which we solve backwards from the last step. The optimal policy is <span class=\"m\">u<sub>k</sub> = −(BᵀS<sub>k+1</sub>B + R)<sup>−1</sup>BᵀS<sub>k+1</sub>A x<sub>k</sub></span>. It is linear in the state, and its gain changes over time. Over an infinite horizon, the algebraic Riccati equation gives one fixed gain, and the controlled system <span class=\"m\">A − BK</span> is stable."], "k": ["Taking each reading as the estimate ignores what we know about the dynamics. Its mean squared error over 100 steps is 0.806.", "The Kalman filter is the best estimator. It balances the information in each noisy reading against the prediction we can make from the dynamics, and it uses the known statistics of the noise. It runs recursively, so each step is cheap. When the system does not change over time, we solve a Riccati equation once for the prediction error, and then use a fixed gain at every step. Combined with the LQR controller, this gives linear quadratic Gaussian (LQG) control. The separation principle says the estimator and the controller can be designed separately."]};
+  /* box under each run: "The issue" before the button, "The solution" after it (text shows at once) */
+  function swapButtons(p,good){$(p+"-go").hidden=good;$(p+"-again").hidden=!good;if(TEXT[p]){$(p+"-calh").textContent=good?"The solution":"The issue";$(p+"-why").innerHTML=TEXT[p][good?1:0]}}
+  function dist(v){return Math.hypot(v[0],v[1])}
+
+  /* Player: frames 0..n; render(k); finish() once the last frame shows. label(k) gives the counter text.
+     prefers-reduced-motion: no timer; the finished race is drawn, and Step/Replay walk it by hand. */
+  var LOCK={};  /* boards are written once, from the final frame (user: a table of all values, no per-iterate updates) */
+  function Player(p){
+    var box=$(p+"-player"),bPlay=box.querySelector('[data-act="play"]'),bStep=box.querySelector('[data-act="step"]'),bRe=box.querySelector('[data-act="replay"]'),pk=box.querySelector(".pk");
+    var me={n:0,k:0,timer:null,render:null,finish:null,delay:null,label:null,played:false,ended:false};
+    function lab(){pk.textContent=me.label?me.label(me.k):"iteration "+me.k+" of "+me.n;bPlay.textContent=me.timer?"Pause":"Play";bPlay.setAttribute("aria-pressed",me.timer?"true":"false");bPlay.disabled=me.k>=me.n&&!me.timer;bStep.disabled=me.k>=me.n}
+    function stop(){if(me.timer){clearTimeout(me.timer);me.timer=null}lab()}
+    function go(k){me.k=k;me.render(k);if(k>=me.n&&!me.ended){me.ended=true;stop();me.finish()}lab()}
+    function tick(){if(me.k>=me.n){stop();return}go(me.k+1);if(me.k<me.n)me.timer=setTimeout(tick,me.delay(me.k));else stop()}
+    me.play=function(){if(REDUCED){go(me.n);return}if(me.timer||me.k>=me.n)return;me.played=true;me.timer=setTimeout(tick,me.delay(me.k));lab()};
+    me.pause=stop;
+    me.load=function(o){stop();me.n=o.n;me.render=o.render;me.finish=o.finish;me.delay=o.delay||function(){return 600};me.label=o.label||null;me.ended=false;LOCK[p]=false;try{o.render(o.n)}catch(e){}LOCK[p]=true;
+      if(REDUCED){go(me.n);return}go(0);if(o.auto)me.play()};
+    bPlay.addEventListener("click",function(){if(me.timer)stop();else me.play()});
+    bStep.addEventListener("click",function(){stop();if(me.k<me.n)go(me.k+1)});
+    bRe.addEventListener("click",function(){stop();me.ended=false;go(0);if(!REDUCED)me.play()});
+    return me;
+  }
+  /* scoreboard: one row per racer */
+  /* iterate table: one row per iterate; first column k (or a shared count), then for each method its input and f at the input */
+  /* legend in the plot's top-left corner: items = [[name, cls], ...] */
+  function legend(svg,items,x,y){y=y||8;var w=0;items.forEach(function(it){w=Math.max(w,it[0].length)});var bw=48+w*7.2;x=x===-1?640-bw-8:(x||8);
+    el("rect",{x:x,y:y,width:bw,height:10+items.length*18,rx:4,class:"leg"},svg);
+    items.forEach(function(it,i){var yy=y+14+i*18;var c=it[1]||"",hex=c.charAt(0)==="#";
+      el("line",hex?{x1:x+8,y1:yy,x2:x+34,y2:yy,stroke:c,"stroke-width":2.4,"stroke-dasharray":it[2]||"none"}:{x1:x+8,y1:yy,x2:x+34,y2:yy,class:"rp "+c,style:"stroke-width:2.4"},svg);
+      var t=txt(it[0],x+40,yy+4,"lbl"+(hex?"":" "+c),svg,"start");if(hex)t.setAttribute("fill",c)})}
+  function iters(p,first,groups,rows){
+    var t=$(p+"-iter");if(!t){var w=document.createElement("div");w.className="tablewrap";t=document.createElement("table");t.className="olog iter";t.id=p+"-iter";
+      t.setAttribute("aria-label","Every iterate of the run");w.appendChild(t);var b=$(p+"-board").closest(".tablewrap");b.parentNode.insertBefore(w,b.nextSibling)}
+    var h="<tr><th rowspan='2'>"+first+"</th>"+groups.map(function(g){return "<th colspan='"+g.cols.length+"' class='"+g.cls+"'>"+g.name+"</th>"}).join("")+"</tr><tr>";
+    groups.forEach(function(g){g.cols.forEach(function(c){h+="<th>"+c+"</th>"})});h+="</tr>";
+    rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});t.innerHTML=h}
+  function board(p,cols,rows){
+    var h="<tr>"+cols.map(function(c){return "<th"+(c.num?" class='num'":"")+">"+c.h+"</th>"}).join("")+"</tr>";
+    rows.forEach(function(r){h+="<tr><td class='who "+r.cls+"'><span class='sw "+r.cls+"'></span>"+r.name+"</td>"+r.cells.map(function(c,i){var col=cols[i+1];return "<td class='"+(col.num?"num":"rule")+"' data-l='"+col.h.replace(/<sub>k<\/sub>/g,"ₖ").replace(/<[^>]+>/g,"").replace(/'/g,"")+"'>"+c+"</td>"}).join("")+"</tr>"});
+    if(!LOCK[p])$(p+"-board").innerHTML=h;
+  }
+  function polyline(svg,pts,cls){if(!pts.length)return;var d="";pts.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:d,class:"rp "+cls},svg)}
+  function dots(svg,pts,cls,r){pts.forEach(function(q,i){el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:i===0?4.5:(r||2.6),class:"rd "+cls},svg)})}
+  function ring(svg,q,cls){if(q)el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:7.5,class:"rc "+cls},svg)}
+
+
+  var order=['ov','s', 'o', 'q', 'k'],cur=0,players={};order.forEach(function(k){players[k]=k.charAt(0)==="_"?{play:function(){},pause:function(){},played:true,ended:true}:Player(k)});
+
+  function lcg(s){return function(){s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296}}
+  function gauss(r){var u=r()||1e-12,v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+  function path(svg,P,style){var d="";P.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});var a={d:d,fill:"none"};for(var k in style)a[k]=style[k];el("path",a,svg)}
+  function axes(svg,x0,x1,y0,y1,XM,YM,xs,ys,xl,yl,YMIN){YMIN=YMIN||0;var sx=function(t){return x0+t/XM*(x1-x0)},sy=function(v){return y1-(v-YMIN)/(YM-YMIN)*(y1-y0)};
+    ys.forEach(function(v){el("line",{x1:x0,y1:sy(v),x2:x1,y2:sy(v),class:"grid"},svg);txt(String(v).replace("-","−"),x0-6,sy(v)+4,"",svg,"end")});
+    xs.forEach(function(t,i){txt(String(t),sx(t),y1+15,"",svg,i===xs.length-1?"end":"middle")});txt(xl,x1,y1+29,"",svg,"end");txt(yl,x0+4,y0-4,"",svg,"start");return [sx,sy]}
+
+  /* 1 · Stability: A = [[0.5, 2], [0, 0.5]]; P from A'PA − P = −I by fixed-point iteration P ← A'PA + I. */
+  var A1=[[0.5,2],[0,0.5]],P1=[[1,0],[0,1]],N1=8,X1=[[0,1]];
+  (function(){for(var i=0;i<500;i++){var a=A1,p=P1,AP=[[a[0][0]*p[0][0]+a[1][0]*p[1][0],a[0][0]*p[0][1]+a[1][0]*p[1][1]],[a[0][1]*p[0][0]+a[1][1]*p[1][0],a[0][1]*p[0][1]+a[1][1]*p[1][1]]];
+      P1=[[AP[0][0]*a[0][0]+AP[0][1]*a[1][0]+1,AP[0][0]*a[0][1]+AP[0][1]*a[1][1]],[AP[1][0]*a[0][0]+AP[1][1]*a[1][0],AP[1][0]*a[0][1]+AP[1][1]*a[1][1]+1]]}
+    for(var k=0;k<N1;k++){var x=X1[k];X1.push([A1[0][0]*x[0]+A1[0][1]*x[1],A1[1][1]*x[1]])}})();
+  function n2(x){return x[0]*x[0]+x[1]*x[1]}function V1(x){return P1[0][0]*x[0]*x[0]+2*P1[0][1]*x[0]*x[1]+P1[1][1]*x[1]*x[1]}
+  function level(svg,F,M,c,sx,sy,cls){var P=[];for(var i=0;i<=72;i++){var t=i/72*2*Math.PI,d=[Math.cos(t),Math.sin(t)],r=Math.sqrt(c/(M[0][0]*d[0]*d[0]+2*M[0][1]*d[0]*d[1]+M[1][1]*d[1]*d[1]));P.push([sx(r*d[0]),sy(r*d[1])])}path(svg,P,cls)}
+  function stabDraw(good,auto){
+    swapButtons("s",good);clearVerdict("s");/*iters*/
+    (function(){var G=[{name:"",cls:"",cols:["x<sub>k</sub>"]},{name:"energy ‖x‖²",cls:"r-gd",cols:["‖x<sub>k</sub>‖²","change"]}];if(good)G.push({name:"V(x) = xᵀPx",cls:"r-new",cols:["V(x<sub>k</sub>)","change"]});
+      var R=[];for(var k=0;k<=N1;k++){var x=X1[k],d=k?n2(x)-n2(X1[k-1]):null,r=[k,"("+x[0].toFixed(3)+", "+x[1].toFixed(3)+")",n2(x).toFixed(3),d===null?"—":(d>0?"<span class='r-gd'>+"+d.toFixed(3)+"</span>":fmt(d,3))];if(good){var e=k?V1(x)-V1(X1[k-1]):null;r.push(V1(x).toFixed(3),e===null?"—":fmt(e,3))}R.push(r)}
+      iters("s","k",G,R)})();var F=good?V1:n2,M=good?P1:[[1,0],[0,1]];
+    $("s-rule").innerHTML=good?"<li>Find P ≻ 0 with AᵀPA − P = −I (a linear equation in P)</li><li>P = [["+P1[0][0].toFixed(3)+", "+P1[0][1].toFixed(3)+"], ["+P1[1][0].toFixed(3)+", "+P1[1][1].toFixed(3)+"]], positive definite</li><li>V(Ax) − V(x) = xᵀ(AᵀPA − P)x = −‖x‖² &lt; 0 for x ≠ 0</li>"
+      :"<li>Candidate V(x) = ‖x‖², i.e. P = I</li><li>AᵀA − I = [[−0.75, 1], [1, 3.25]] is not negative definite</li>";
+    $("s-plot").setAttribute("aria-label",good?"Trajectory with level sets of V: V falls every step, 13.19, 12.19, 7.94, down to 0.02.":"Trajectory with circles ‖x‖² = constant: ‖x‖² rises from 1 to 4.25 after one step, then falls.");
+    players.s.load({n:N1,auto:auto,label:function(k){return "step "+k+" of "+N1},delay:function(){return 700},
+      render:function(k){var svg=$("s-plot");svg.replaceChildren();
+        var sx=function(v){return 40+(v+0.6)/3.0*290},sy=function(v){return 140-v*95};
+        el("line",{x1:sx(-0.6),y1:sy(0),x2:sx(2.4),y2:sy(0),class:"grid"},svg);el("line",{x1:sx(0),y1:sy(-1.2),x2:sx(0),y2:sy(1.35),class:"grid"},svg);
+        txt("x₁",sx(2.4),sy(0)-6,"",svg,"end");txt("x₂",sx(0)+6,sy(1.3),"",svg,"start");
+        level(svg,F,M,F(X1[k]),sx,sy,{stroke:good?"var(--tone)":"#7d2a33","stroke-width":1.2,"stroke-dasharray":"4 3",opacity:.8});
+        var P=X1.slice(0,k+1).map(function(x){return [sx(x[0]),sy(x[1])]});polyline(svg,P,good?"r-new":"r-gd");dots(svg,P,good?"r-new":"r-gd",3);ring(svg,P[k],good?"r-new":"r-gd");
+        var A=axes(svg,400,630,20,222,N1,good?14:4.5,[0,2,4,6,8],good?[0,5,10]:[0,1,2,3,4],"step k",good?"V(xₖ) = xₖᵀPxₖ":"‖xₖ‖²"),gx=A[0],gy=A[1];
+        var Q=X1.slice(0,k+1).map(function(x,i){return [gx(i),gy(F(x))]});polyline(svg,Q,good?"r-new":"r-gd");dots(svg,Q,good?"r-new":"r-gd",3);
+        var up=k>0&&F(X1[k])>F(X1[k-1]);
+        $("s-now").innerHTML="x<sub>"+k+"</sub> = ("+X1[k][0].toFixed(3)+", "+X1[k][1].toFixed(3)+"): "+(good?"V = <b>"+V1(X1[k]).toFixed(3)+"</b>":"‖x‖² = "+(up?"<span class='bad'>"+n2(X1[k]).toFixed(3)+", up</span>":n2(X1[k]).toFixed(3)));
+        board("s",[{h:"candidate"},{h:"rule"},{h:"x<sub>k</sub>",num:1},{h:"value",num:1}],[good?{cls:"r-new",name:"V = xᵀPx",cells:["AᵀPA − P = −I","("+X1[k][0].toFixed(3)+", "+X1[k][1].toFixed(3)+")",V1(X1[k]).toFixed(3)]}:{cls:"r-gd",name:"‖x‖²",cells:["energy, P = I","("+X1[k][0].toFixed(3)+", "+X1[k][1].toFixed(3)+")",n2(X1[k]).toFixed(3)]}])},
+      finish:function(){
+        if(good){verdict("s-verdict","fixed","V(x) = xᵀPx decreases at every step: "+X1.slice(0,5).map(function(x){return V1(x).toFixed(2)}).join(", ")+", … "+V1(X1[N1]).toFixed(3)+". A certificate: all trajectories remain bounded and go to zero, without computing them.")}
+        else verdict("s-verdict","problem","The system is stable (both eigenvalues 0.5), but ‖x‖² jumps from 1 to 4.25 after one step. Energy does not decrease along this trajectory, so it proves nothing.")}});
+  }
+  $("s-go").addEventListener("click",function(){stabDraw(true,true)});$("s-again").addEventListener("click",function(){stabDraw(false,true);$("s-go").focus()});
+
+  /* 2–3 · scalar LQR: a = 1.2, b = 1, q = r = 1, T = 10, terminal S_T = 1 */
+  var a2=1.2,T2=10,S2=[],K2=[];S2[T2]=1;for(var k2=T2-1;k2>=0;k2--){S2[k2]=a2*a2*(S2[k2+1]-S2[k2+1]*S2[k2+1]/(S2[k2+1]+1))+1;K2[k2]=S2[k2+1]*a2/(S2[k2+1]+1)}
+  var SINF=(1.44+Math.sqrt(1.44*1.44+4))/2,KINF=SINF*a2/(SINF+1);
+  function sim(policy,gust){var x=1,X=[1],U=[],c=0;for(var k=0;k<T2;k++){var u=policy(k,x);U.push(u);c+=x*x+u*u;x=a2*x+u+(gust&&k===4?1:0);X.push(x)}c+=x*x;return {X:X,U:U,c:c}}
+  var PLAN=sim(function(k,x){return -K2[k]*x},false).U;
+  var OPEN2=sim(function(k){return PLAN[k]},true),CLOSE2=sim(function(k,x){return -K2[k]*x},true);
+  function fbDraw(good,auto){
+    swapButtons("o",good);clearVerdict("o");/*iters*/
+    (function(){var c=["x<sub>k</sub>","u<sub>k</sub>","cost x<sub>k</sub>² + u<sub>k</sub>²"],G=[{name:"open loop (plan)",cls:"r-gd",cols:c}];if(good)G.push({name:"closed loop (policy)",cls:"r-new",cols:c});
+      var z=function(v){return fmt(Math.abs(v)<5e-4?0:v,3)},row=function(run,k){return k<T2?[run.X[k].toFixed(3),z(run.U[k]),(run.X[k]*run.X[k]+run.U[k]*run.U[k]).toFixed(3)]:[run.X[k].toFixed(3),"—",(run.X[k]*run.X[k]).toFixed(3)+" (terminal)"]};
+      var R=[];for(var k=0;k<=T2;k++){var r=[k+(k===4?" (gust after)":"")].concat(row(OPEN2,k));if(good)r=r.concat(row(CLOSE2,k));R.push(r)}
+      iters("o","k",G,R)})();
+    $("o-plot").setAttribute("aria-label",good?"State over ten steps with a gust before step 5: the open-loop plan drifts to "+OPEN2.X[T2].toFixed(2)+"; the feedback policy returns to "+CLOSE2.X[T2].toFixed(3)+".":"State over ten steps: the open-loop plan works until the gust, then the state grows to "+OPEN2.X[T2].toFixed(2)+".");
+    players.o.load({n:T2,auto:auto,label:function(k){return "step "+k+" of "+T2},delay:function(){return 600},
+      render:function(k){var svg=$("o-plot");svg.replaceChildren();
+        var A=axes(svg,60,630,18,196,T2,2.6,[0,2,4,6,8,10],[0,1,2],"step k","state xₖ"),sx=A[0],sy=A[1];
+        el("line",{x1:sx(4.5),y1:sy(0),x2:sx(4.5),y2:sy(2.6),stroke:"#8a9694","stroke-dasharray":"3 3"},svg);txt("gust +1",sx(4.5)+4,sy(2.45),"lbl",svg,"start");
+        var P=OPEN2.X.slice(0,k+1).map(function(x,i){return [sx(i),sy(x)]});polyline(svg,P,"r-gd");dots(svg,P,"r-gd",3);ring(svg,P[k],"r-gd");
+        if(good){var Q=CLOSE2.X.slice(0,k+1).map(function(x,i){return [sx(i),sy(x)]});polyline(svg,Q,"r-new");dots(svg,Q,"r-new",3);ring(svg,Q[k],"r-new")}
+        var j=Math.min(k,T2-1);var rows=[{cls:"r-gd",name:"open loop (plan)",cells:["u<sub>k</sub> fixed in advance",OPEN2.X[k].toFixed(3),fmt(Math.abs(PLAN[j])<5e-4?0:PLAN[j],3)]}];
+        if(good)rows.push({cls:"r-new",name:"closed loop (policy)",cells:["u<sub>k</sub> = −K<sub>k</sub>x<sub>k</sub>, measured state",CLOSE2.X[k].toFixed(3),fmt(Math.abs(CLOSE2.U[j])<5e-4?0:CLOSE2.U[j],3)]});
+        /*legend*/legend(svg,good?[["open loop (plan)","r-gd"],["closed loop (policy)","r-new"]]:[["open loop (plan)","r-gd"]],64,24);board("o",[{h:"controller"},{h:"rule"},{h:"x<sub>k</sub>",num:1},{h:"u<sub>k</sub>",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("o-verdict","fixed","Same gust, same gains: the policy sees x = "+CLOSE2.X[5].toFixed(2)+" after the gust and pushes back. x<sub>10</sub> = "+CLOSE2.X[T2].toFixed(3)+".")}
+        else verdict("o-verdict","problem","The plan was computed for x<sub>0</sub> = 1 with no gust. After the gust it keeps applying the planned inputs, and 1.2x grows: x<sub>10</sub> = "+OPEN2.X[T2].toFixed(2)+".")}});
+  }
+  $("o-go").addEventListener("click",function(){fbDraw(true,true)});$("o-again").addEventListener("click",function(){fbDraw(false,true);$("o-go").focus()});
+
+  var DEAD3=sim(function(k,x){return -a2*x},false),LQR3=sim(function(k,x){return -K2[k]*x},false);
+  function lqrDraw(good,auto){
+    swapButtons("q",good);clearVerdict("q");/*iters*/
+    (function(){var c=["x<sub>k</sub>","u<sub>k</sub>","cost x<sub>k</sub>² + u<sub>k</sub>²"],G=[{name:"cancel in one step",cls:"r-gd",cols:c}];if(good)G.push({name:"LQR",cls:"r-new",cols:["S<sub>k</sub>","K<sub>k</sub>"].concat(c)});
+      var z=function(v){return fmt(Math.abs(v)<5e-5?0:v,4)},row=function(run,k){return k<T2?[z(run.X[k]),z(run.U[k]),(run.X[k]*run.X[k]+run.U[k]*run.U[k]).toFixed(4)]:[z(run.X[k]),"—",(run.X[k]*run.X[k]).toFixed(4)+" (terminal)"]};
+      var R=[];for(var k=0;k<=T2;k++){var r=[k].concat(row(DEAD3,k));if(good)r=r.concat([S2[k].toFixed(4),k<T2?K2[k].toFixed(4):"—"],row(LQR3,k));R.push(r)}
+      R.push(["total",'','',DEAD3.c.toFixed(4)].concat(good?['','','','',LQR3.c.toFixed(4)]:[]));
+      iters("q","k",G,R)})();
+    var n=good?2*T2:T2;
+    $("q-rule").innerHTML=good?"<li>S<sub>10</sub> = 1 (terminal penalty)</li><li>S<sub>k</sub> = A(S<sub>k+1</sub> − S<sub>k+1</sub>²/(S<sub>k+1</sub> + R))A + Q = 1.44 S<sub>k+1</sub>/(S<sub>k+1</sub> + 1) + 1</li><li>K<sub>k</sub> = (S<sub>k+1</sub> + R)<sup>−1</sup> S<sub>k+1</sub> A, u<sub>k</sub> = −K<sub>k</sub>x<sub>k</sub></li><li>ARE: S = "+SINF.toFixed(4)+", K = "+KINF.toFixed(4)+", A − BK = "+(a2-KINF).toFixed(4)+" (Schur stable)</li>"
+      :"<li>Cancel in one step: u<sub>0</sub> = −Ax<sub>0</sub>/B = −1.2, then x = 0</li><li>cost x<sub>0</sub>² + u<sub>0</sub>² = 1 + 1.44 = 2.44</li>";
+    $("q-plot").setAttribute("aria-label",good?"Riccati values S_k computed backwards from 1 at k = 10 to "+S2[0].toFixed(4)+" at k = 0; then the LQR run from x0 = 1 costs "+LQR3.c.toFixed(3)+" against 2.44 for cancelling in one step.":"Cancelling in one step: u0 = −1.2, state 0 from step 1, cost 2.44.");
+    players.q.load({n:n,auto:auto,label:function(k){return good?(k<=T2?"Riccati: k = "+(T2-k):"run: step "+(k-T2)+" of "+T2):"step "+k+" of "+T2},delay:function(){return 450},
+      render:function(k){var svg=$("q-plot");svg.replaceChildren();
+        var A=axes(svg,50,300,20,212,T2,2.2,[0,5,10],[0,1,2],"k","Sₖ (cost-to-go per x²)"),sx=A[0],sy=A[1];
+        if(good){var m=Math.min(k,T2),P=[];for(var i=T2;i>=T2-m;i--)P.push([sx(i),sy(S2[i])]);polyline(svg,P,"r-new");dots(svg,P,"r-new",3);
+          el("line",{x1:sx(0),y1:sy(SINF),x2:sx(T2),y2:sy(SINF),stroke:"#8a9694","stroke-dasharray":"4 3"},svg);txt("ARE "+SINF.toFixed(3),sx(T2),sy(SINF)-6,"lbl",svg,"end")}
+        else txt("no value function: one-step rule",sx(5),sy(1.1),"lbl",svg);
+        var B=axes(svg,370,630,20,212,T2,1.1,[0,5,10],[0,0.5,1],"step k","state xₖ"),gx=B[0],gy=B[1];
+        var j=good?Math.max(0,k-T2):k;
+        var D=DEAD3.X.slice(0,j+1).map(function(x,i){return [gx(i),gy(x)]});polyline(svg,D,"r-gd");dots(svg,D,"r-gd",3);
+        if(good&&k>T2){var Q=LQR3.X.slice(0,j+1).map(function(x,i){return [gx(i),gy(x)]});polyline(svg,Q,"r-new");dots(svg,Q,"r-new",3);ring(svg,Q[j],"r-new")}
+        var cost=function(run,j){var c=0;for(var i=0;i<j&&i<T2;i++)c+=run.X[i]*run.X[i]+run.U[i]*run.U[i];if(j>=T2)c+=run.X[T2]*run.X[T2];return c};
+        if(good)$("q-now").innerHTML=k<=T2?"k = "+(T2-k)+": S<sub>"+(T2-k)+"</sub> = <b>"+S2[T2-k].toFixed(4)+"</b>"+(k?", K<sub>"+(T2-k)+"</sub> = "+K2[T2-k].toFixed(4):""):"step "+j+": x = "+LQR3.X[j].toFixed(4)+", cost so far <b>"+cost(LQR3,j).toFixed(3)+"</b>";
+        else $("q-now").innerHTML="step "+j+": cost so far <span class='bad'>"+cost(DEAD3,j).toFixed(2)+"</span>";
+        var rows=[{cls:"r-gd",name:"cancel in one step",cells:["u<sub>k</sub> = −1.2x<sub>k</sub>",fmt(DEAD3.U[0],3),cost(DEAD3,j).toFixed(3)]}];
+        if(good)rows.push({cls:"r-new",name:"LQR",cells:["u<sub>k</sub> = −K<sub>k</sub>x<sub>k</sub>, Riccati gains",fmt(LQR3.U[0],3),k>T2?cost(LQR3,j).toFixed(3):"—"]});
+        /*legend*/legend(svg,good?[["cancel in one step","r-gd"],["LQR","r-new"]]:[["cancel in one step","r-gd"]],-1,24);board("q",[{h:"controller"},{h:"rule"},{h:"u<sub>0</sub>",num:1},{h:"cost so far",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("q-verdict","fixed","LQR: u<sub>0</sub> = "+fmt(LQR3.U[0],3)+", not −1.2. Paying for effort, the optimal input stops short of cancelling the error; total cost "+LQR3.c.toFixed(3)+" = S<sub>0</sub>x<sub>0</sub>², against 2.44.")}
+        else verdict("q-verdict","problem","Cancelling the error in one step: u<sub>0</sub> = −1.2 costs 1.44 in effort. Total cost 2.44. Is that the best?")}});
+  }
+  $("q-go").addEventListener("click",function(){lqrDraw(true,true)});$("q-again").addEventListener("click",function(){lqrDraw(false,true);$("q-go").focus()});
+
+  /* 4 · Kalman: x_{k+1} = 0.95 x_k + w_k (W = 0.1), y_k = x_k + v_k (V = 1); stationary P, L from slide 36 (A = 0.95, C = 1). */
+  var a4=0.95,W4=0.1,V4=1,P4=1;for(var i4=0;i4<1000;i4++)P4=a4*a4*P4+W4-a4*a4*P4*P4/(P4+V4);var L4=a4*P4/(P4+V4),N4=100;
+  var X4=[],Y4=[],H4=[],E1=[0],E2=[0];(function(){var r=lcg(3),x=0,xh=0,e1=0,e2=0;for(var k=0;k<N4;k++){var y=x+Math.sqrt(V4)*gauss(r);X4.push(x);Y4.push(y);H4.push(xh);e1+=(y-x)*(y-x);e2+=(xh-x)*(xh-x);E1.push(e1/(k+1));E2.push(e2/(k+1));xh=a4*xh+L4*(y-xh);x=a4*x+Math.sqrt(W4)*gauss(r)}})();
+  function kalDraw(good,auto){
+    swapButtons("k",good);clearVerdict("k");/*iters*/
+    (function(){var G=[{name:"",cls:"",cols:["state x<sub>k</sub>","reading y<sub>k</sub>"]},{name:"readings only",cls:"r-gd",cols:["x̂<sub>k</sub> = y<sub>k</sub>","(x̂<sub>k</sub> − x<sub>k</sub>)²"]}];if(good)G.push({name:"Kalman filter",cls:"r-new",cols:["x̂<sub>k</sub>","(x̂<sub>k</sub> − x<sub>k</sub>)²"]});
+      var R=[];[0,1,2,3,4,5,6,7,8,9,20,30,40,50,60,70,80,90,99].forEach(function(k){var r=[k,fmt(X4[k],3),fmt(Y4[k],3),fmt(Y4[k],3),((Y4[k]-X4[k])*(Y4[k]-X4[k])).toFixed(3)];if(good)r.push(fmt(H4[k],3),((H4[k]-X4[k])*(H4[k]-X4[k])).toFixed(3));R.push(r)});
+      R.push(["mean, 100 steps","","","",E1[N4].toFixed(3)].concat(good?["",E2[N4].toFixed(3)]:[]));
+      iters("k","k",G,R)})();
+    $("k-rule").innerHTML=good?"<li>A = 0.95, C = 1, W = 0.1, V = 1</li><li>P = APAᵀ + W − APCᵀ(CPCᵀ + V)<sup>−1</sup>CPAᵀ: P = "+P4.toFixed(4)+"</li><li>L = APCᵀ(CPCᵀ + V)<sup>−1</sup> = "+L4.toFixed(4)+"</li><li>x̂<sub>k+1</sub> = Ax̂<sub>k</sub> + L(y<sub>k</sub> − Cx̂<sub>k</sub>)</li>":"<li>x̂<sub>k</sub> = y<sub>k</sub>: no dynamics, no noise statistics; error variance V = 1</li>";
+    $("k-plot").setAttribute("aria-label",good?"State, readings and Kalman estimate over 100 steps: mean squared error "+E2[N4].toFixed(3)+" against "+E1[N4].toFixed(3)+" for the readings.":"State and noisy readings over 100 steps: using each reading, mean squared error "+E1[N4].toFixed(3)+".");
+    players.k.load({n:50,auto:auto,label:function(k){return "step "+2*k+" of "+N4},delay:function(){return 120},
+      render:function(k){var n=2*k,svg=$("k-plot");svg.replaceChildren();
+        var A=axes(svg,50,630,16,206,N4,3,[0,25,50,75,100],[-3,-2,-1,0,1,2,3],"step k","",-3),sx=A[0],sy=A[1];
+        for(var i=0;i<n;i++)el("circle",{cx:sx(i),cy:sy(Math.max(-3,Math.min(3,Y4[i]))),r:2.2,class:"rd r-gd",opacity:good?.45:1},svg);
+        path(svg,X4.slice(0,Math.max(1,n)).map(function(x,i){return [sx(i),sy(x)]}),{stroke:"#1d292b","stroke-width":2});
+        if(good)polyline(svg,H4.slice(0,Math.max(1,n)).map(function(x,i){return [sx(i),sy(x)]}),"r-new");
+        txt("state xₖ (black) · readings yₖ (dots)"+(good?" · Kalman estimate":""),54,12,"",svg,"start");
+        $("k-now").innerHTML="step "+n+": readings MSE <span class='bad'>"+E1[n].toFixed(3)+"</span>"+(good?", Kalman MSE <b>"+E2[n].toFixed(3)+"</b> (stationary P = "+P4.toFixed(3)+")":"");
+        var rows=[{cls:"r-gd",name:"readings only",cells:["x̂<sub>k</sub> = y<sub>k</sub>",E1[n].toFixed(3)]}];
+        if(good)rows.push({cls:"r-new",name:"Kalman filter",cells:["x̂<sub>k+1</sub> = 0.95x̂<sub>k</sub> + "+L4.toFixed(3)+"(y<sub>k</sub> − x̂<sub>k</sub>)",E2[n].toFixed(3)]});
+        /*legend*/legend(svg,good?[["state","#1d292b"],["readings (dots)","r-gd"],["Kalman estimate","r-new"]]:[["state","#1d292b"],["readings (dots)","r-gd"]],-1,good?140:158);board("k",[{h:"estimator"},{h:"rule"},{h:"mean squared error",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("k-verdict","fixed","Kalman filter, gain L = "+L4.toFixed(3)+": predict with the dynamics, correct by "+L4.toFixed(2)+" of each surprise. Mean squared error "+E2[N4].toFixed(3)+" over 100 steps; the stationary prediction error covariance is P = "+P4.toFixed(3)+".")}
+        else verdict("k-verdict","problem","Each reading carries noise of variance 1. Using readings as estimates: mean squared error "+E1[N4].toFixed(3)+" over 100 steps, and the dynamics are ignored.")}});
+  }
+  $("k-go").addEventListener("click",function(){kalDraw(true,true)});$("k-again").addEventListener("click",function(){kalDraw(false,true);$("k-go").focus()});
+
+
+  /* 0 · Overview: the unit's main method on a simple example; chart grows with the run, table shows every step */
+  function overviewData(){var x=1,X=[],U=[],rows=[];
+    for(var k=0;k<=10;k++){var u=-0.8*x;X.push(x);U.push(u);rows.push([k,fmt(x,4),fmt(u,4),(x*x+u*u).toFixed(4),fmt(1.2*x+u,4)]);x=1.2*x+u}
+    return {n:10,xlab:"step",y:[-1,1],yt:[-1,-0.5,0,0.5,1],ylab:"state and input",series:[{name:"x =",color:"#1f6b5c",vals:X,dy:-8,fmt:function(v){return Math.abs(v)<5e-4?"0.000":fmt(v,3)}},{name:"u =",color:"#7d2a33",vals:U,dash:"5 3",dy:10,fmt:function(v){return Math.abs(v)<5e-4?"0.000":fmt(v,3)}}],
+      head:["k","x<sub>k</sub>","u<sub>k</sub> = −0.8x<sub>k</sub>","cost x<sub>k</sub>² + u<sub>k</sub>²","x<sub>k+1</sub> = 1.2x<sub>k</sub> + u<sub>k</sub>"],rows:rows,
+      aria:"State and input over 10 steps: without input the state would grow by 1.2 each step; with u = −0.8x it shrinks by 0.4 each step, from 1 to 0.0001"}}
+  function overviewRun(){
+    var c=overviewData(),h="<tr>"+c.head.map(function(x){return "<th>"+x+"</th>"}).join("")+"</tr>";
+    c.rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});$("ov-log").innerHTML=h;
+    $("ov-plot").setAttribute("aria-label",c.aria);
+    players.ov.load({n:c.n,auto:false,label:function(k){return c.xlab+" "+k+" of "+c.n},delay:function(){return c.delay||500},finish:function(){},
+      render:function(k){var svg=$("ov-plot");svg.replaceChildren();if(c.render){c.render(svg,k);return}var W=640,H=240,pl=56,pr=150,pt=16,pb=30;
+        var sx=function(t){return pl+t/c.n*(W-pl-pr)},sy=function(v){return pt+(c.y[1]-v)/(c.y[1]-c.y[0])*(H-pt-pb)};
+        c.yt.forEach(function(v){el("line",{x1:pl,y1:sy(v),x2:W-pr,y2:sy(v),stroke:"#dfe5e3"},svg);txt(String(v).replace("-","−"),pl-6,sy(v)+4,"",svg,"end")});
+        [0,Math.round(c.n/2),c.n].forEach(function(t){txt(String(t),sx(t),H-12,"",svg)});txt(c.xlab,W-pr+18,H-12,"",svg,"start");
+        txt(c.ylab,pl,pt-4,"",svg,"start");
+        c.series.forEach(function(se,j){var d="";for(var t=0;t<=k;t++){d+=(t?"L":"M")+sx(t).toFixed(1)+" "+sy(se.vals[t]).toFixed(1)}
+          el("path",{d:d,fill:"none",stroke:se.color,"stroke-width":2.4,"stroke-dasharray":se.dash||""},svg);
+          for(var u=0;u<=k;u++)el("circle",{cx:sx(u),cy:sy(se.vals[u]),r:u===k?4.5:2.4,fill:se.color},svg);
+          var ty=sy(se.vals[k])+4+(se.dy||0);var lb=txt(se.name+" "+se.fmt(se.vals[k]),sx(k)+8,ty,"",svg,"start");lb.setAttribute("fill",se.color);lb.setAttribute("font-weight","700")})}});
+  }
+
+  /* navigation: a step's run plays the first time its tab opens; leaving a tab pauses it */
+  var tabs=Array.from(document.querySelectorAll(".step")),panels=Array.from(document.querySelectorAll(".stage"));
+  var nextNames=['Stability','Feedback', 'LQR', 'Kalman', ''];
+  function show(i,focus){var old=order[cur];if(old!==order[i])players[old].pause();cur=i;
+    tabs.forEach(function(t,n){t.setAttribute("aria-selected",String(n===i));t.tabIndex=n===i?0:-1});panels.forEach(function(p,n){p.hidden=n!==i});
+    $("prev").disabled=i===0;$("next").disabled=i===panels.length-1;$("next-label").textContent=nextNames[i]?"Next: "+nextNames[i]+" ":"";$("pcount").textContent=(i+1)+" of "+panels.length;
+    var pl=players[order[i]];if(!pl.played&&!pl.ended)pl.play();
+    if(focus)panels[i].querySelector("h2").focus()}
+  tabs.forEach(function(t,i){t.addEventListener("click",function(){show(i,false)});t.addEventListener("keydown",function(e){var j=null;if(e.key==="ArrowRight")j=(i+1)%tabs.length;if(e.key==="ArrowLeft")j=(i+tabs.length-1)%tabs.length;if(e.key==="Home")j=0;if(e.key==="End")j=tabs.length-1;if(j!==null){e.preventDefault();show(j,false);tabs[j].focus()}})});
+  $("prev").addEventListener("click",function(){show(cur-1,true)});$("next").addEventListener("click",function(){show(cur+1,true)});
+  stabDraw(false,false);fbDraw(false,false);lqrDraw(false,false);kalDraw(false,false);overviewRun();show(0,false);
+})();
+</script>
+</body>
+</html>

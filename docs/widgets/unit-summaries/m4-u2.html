@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Imperfect-information extensive-form games</title>
+<!--
+  6.7205.4x Module 4, Unit 2 summary (lectures 4.3–4.4). TA draft, 2026-12-07; revised 2026-12-17. Code base: m1-u1.html.
+  Sources (MicroMasters decks from the 12/17 workflow xlsx): Gabriele's EFGs-1.pptx (4.3; slides 12, 20, 23–25, 32 and 40–52
+  are hidden) and deep_rl.pptx (4.4; every slide is an image, read from the rendered slide images). Quotes checked 2026-12-17.
+    0 Concepts   text-first slide (no widget): sequence form (4.3 slides 31, 35), CFR (38–39), deepify (4.4 slide 4),
+                 game-theorify deep RL (4.4 slides 9–10), exploitability (4.4 slides 26, 44). Only for ideas new in this unit.
+    1 Hidden     4.3 slides 2 ("Imperfect information makes backward induction and local reasoning not viable"), 4–7
+    2 Recall     4.3 slides 11, 29 (Kuhn's theorem)
+    3 Sequence   4.3 slides 26–28 (behavioral, product), 31, 33–34 ("Nonlinearity is gone")
+    4 Regret     4.3 slides 38–39 (CFR idea, local learners); 27 plans: slide 17 ("27 x 64 matrix")
+    5 Deepify    4.4 slides 2 (Go, Stratego), 4 ("keep fictitious play, double oracle, CFR, ... but approximate the expensive step"),
+                 5 (Algorithms 1–2, "Same expensive primitive: best response"), 6 (CFR signal, Deep CFR box), 7 (NFSP, PSRO,
+                 Deep CFR), 8 (pros and cons). Modular: the algorithm as boxes; the button swaps each expensive box for its
+                 approximate substitute and marks what is kept. Pairs: exact best response -> learned (NFSP, PSRO); regret table
+                 -> network R-hat (Deep CFR); exact counterfactual values -> sampled advantages (Deep CFR). Pseudocode lines are
+                 slide 5's; the substitute lines are slide 6–7 wording.
+    6 Self-play  4.4 slides 11 (logits), 22 ("Will their current policies converge?"), 23 ("Exact gradients can still cycle"),
+                 24 (Choice III, KL toward a full-support reference policy rho, "A fixed positive alpha induces a regularized
+                 equilibrium"). Animated (player as in m1-u1).
+    7 Measure    4.4 slides 23 ("Gap = |2p1 - 1| + |2q1 - 1|" for matching pennies), 26 ("Do the resulting policies have low
+                 exploitability?"), 44 ("Exact exploitability: lower is better")
+  Previews: m4_ps2_p1 (step 2; the widget uses a forgetful-player example, not the absent-minded driver, and gives no answers),
+  m4_ps2_p2 (step 3; shows parent-to-child products only, not the inverse). Steps 4–7 prime CFR, deep variants and
+  exploitability without naming any assignment.
+  Illustrative (not from the slides): step 2's forgetful-player game (a standard example; the slide figure is an image);
+  step 6's run (exact softmax policy gradient on logits, eta = 0.5, from (0.7, 0.5); rho = (0.8, 0.2), alpha = 0.5; slide 23's
+  own demo starts from (0.80, 0.35) with eta = 0.10); step 7's annealed run, alpha_k = 0.5/(1 + k/50) (slide 24 says only
+  "reduce regularization over time"; a faster schedule such as 0.5/(1 + k/20) brings the cycling back, gap 1.64 at step 400).
+-->
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{--ink:#1d292b;--muted:#5a676a;--line:#cfd7d5;--paper:#f7f8f5;--a:#a31f34;--grey:#7b8785;--bad:#7d2a33;--curve:#3d4a4d;
+        --hid:#8e3b74;--hid-w:#f6eaf2;--rec:#267153;--rec-w:#e8f3ec;--seq:#684a8f;--seq-w:#f0ebf7;
+        --reg:#9a5b00;--reg-w:#fff2d9;--deep:#006b68;--deep-w:#e4f3f1;--self:#3d5f8a;--self-w:#e8eef5;--meas:#5b6b2e;--meas-w:#eef2e3}
+  body{margin:0;padding:18px 16px 26px;background:var(--paper);color:var(--ink);font:16px/1.45 Arial,Helvetica,sans-serif}
+  main{max-width:840px;margin:auto}
+  button{font:inherit;cursor:pointer}button:disabled{cursor:default;opacity:.45}
+  button:focus-visible,h2:focus-visible{outline:3px solid #176ca5;outline-offset:3px}
+  [hidden]{display:none!important}
+  [data-tone="hid"]{--tone:var(--hid);--wash:var(--hid-w)}[data-tone="rec"]{--tone:var(--rec);--wash:var(--rec-w)}
+  [data-tone="seq"]{--tone:var(--seq);--wash:var(--seq-w)}[data-tone="reg"]{--tone:var(--reg);--wash:var(--reg-w)}
+  [data-tone="deep"]{--tone:var(--deep);--wash:var(--deep-w)}[data-tone="self"]{--tone:var(--self);--wash:var(--self-w)}
+  [data-tone="meas"]{--tone:var(--meas);--wash:var(--meas-w)}
+  .eyebrow{margin:0 0 3px;color:var(--a);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+  h1{margin:0 0 14px;font:500 clamp(28px,5vw,38px)/1.1 Georgia,"Times New Roman",serif}
+  .steps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .step{display:grid;justify-items:center;gap:1px;padding:7px 4px;border:1px solid var(--line);border-top:4px solid var(--tone);border-radius:4px;background:#fff;color:#4a5659;font-size:14px}
+  .step b{font:700 12px "Courier New",monospace;color:var(--tone)}
+  .step[aria-selected="true"]{background:var(--wash);border-color:var(--tone);color:var(--ink);font-weight:700}
+  .stage{position:relative;padding:20px 20px 18px;border:1px solid var(--line);border-top:5px solid var(--tone);border-radius:8px;background:#fff}
+  .kicker{margin:0 0 2px;color:var(--tone);font:700 13px "Courier New",monospace;text-transform:uppercase}
+  h2{margin:0 0 14px;font:500 clamp(22px,4.2vw,29px)/1.22 Georgia,"Times New Roman",serif}
+  h2 .m,.m{font-family:"Courier New",monospace;font-size:.92em}
+
+  .plot{display:block;width:100%;height:auto;max-width:640px;margin:0 auto}
+  .plot.sq{max-width:360px}
+  .plot text{font:12px Arial,sans-serif;fill:var(--muted)}
+  .plot .t{font:13px Arial,sans-serif;fill:var(--ink)}
+  .plot .tb{font:700 13px Arial,sans-serif;fill:var(--ink)}
+  .plot .edge{stroke:var(--curve);stroke-width:1.6}
+  .plot .edge.hot{stroke:var(--tone);stroke-width:3}
+  .plot .node{fill:#fff;stroke:var(--curve);stroke-width:1.6}
+  .plot .leaf{fill:var(--curve)}
+  .plot .iset{fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .plot .iset.bad{stroke:var(--bad)}.plot .iset.good{stroke:var(--tone)}
+  .plot .lbl{font-weight:700}.plot .lbl.bad{fill:var(--bad)}.plot .lbl.good{fill:var(--tone)}
+  .plot .ew{font:700 13px "Courier New",monospace;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+  .plot .ew.good{fill:var(--tone)}.plot .ew.plain{fill:var(--curve)}
+  .plot .cell{fill:#e6ebe9;stroke:#fff;stroke-width:2}
+  .plot .cell.dim{fill:#eef1f0}
+  .plot .box{fill:#fff;stroke:var(--curve);stroke-width:1.4}
+  .plot .box.good{fill:var(--wash);stroke:var(--tone);stroke-width:2}
+  .plot .box.bad{fill:#fff;stroke:var(--bad);stroke-width:2}
+  .plot .axis{stroke:#b9c2c0;stroke-width:1}
+  .plot .path{fill:none;stroke-width:1.4}
+  .plot .path.bad{stroke:var(--bad)}.plot .path.good{stroke:var(--tone)}
+  .plot .pt.bad{fill:var(--bad)}.plot .pt.good{fill:var(--tone)}
+  .plot .star{fill:var(--ink)}
+  .plot .arrow{stroke:var(--curve);stroke-width:1.6;fill:none}
+  .readout{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;margin:8px 0 0;font:14px "Courier New",monospace;color:var(--muted)}
+  .readout b{color:var(--ink)}
+  table.log{margin:8px auto 0;border-collapse:collapse;font:14px "Courier New",monospace}
+  table.log th,table.log td{padding:4px 12px;border-bottom:1px solid var(--line);text-align:right}
+  table.log th{font:700 12px Arial,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  table.log td:first-child,table.log th:first-child{text-align:left;font-family:Arial,sans-serif}
+  table.log td.b{color:var(--tone);font-weight:700}
+
+  .player{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;margin:6px 0 0}
+  .player button{min-height:40px;min-width:44px;padding:6px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+  .player button[data-act="play"]{min-width:86px;border-color:var(--tone);color:var(--tone);font-weight:700}
+  .player .pk{min-width:9em;color:var(--muted);font:14px "Courier New",monospace;text-align:center}
+  [data-tone="idea"]{--tone:#a31f34;--wash:#f7e8eb}
+  .ideas{display:grid;gap:10px;margin:0 0 6px;padding:0;list-style:none}
+  .ideas li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:start;padding:12px 14px;border:1px solid var(--line);border-left:5px solid var(--itone);border-radius:6px;background:#fff}
+  .ideas h3{margin:0;color:var(--itone);font:700 15px Arial,sans-serif}
+  .ideas p{grid-column:1;margin:0;font:17px/1.42 Georgia,"Times New Roman",serif}
+  .ideas .src{display:block;margin-top:2px;color:var(--muted);font:12px Arial,sans-serif}
+  .ideas button{grid-column:2;grid-row:1/span 2;align-self:center;min-height:44px;padding:6px 12px;border:1px solid var(--itone);border-radius:6px;background:#fff;color:var(--itone);font-size:14px;font-weight:700;white-space:nowrap}
+  .lede{margin:0 0 12px;font:italic 17px/1.45 Georgia,serif;color:var(--muted)}
+  .algs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+  .algs button{min-height:44px;padding:6px 14px;border:1px solid #8a9694;border-radius:22px;background:#fff;color:var(--ink);font-size:15px}
+  .algs button[aria-pressed="true"]{border-color:var(--tone);background:var(--wash);color:var(--tone);font-weight:700}
+  .algo{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:#fbfcfb;list-style:none}
+  .algo .ttl{margin:0 0 6px;font:700 14px Arial,sans-serif}
+  .line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin:3px 0;padding:6px 10px;border:2px solid transparent;border-radius:6px;font:15px/1.35 "Courier New",monospace;transition:background-color .5s,border-color .5s}
+  .line.ind{margin-left:22px}
+  .line .tag{font:700 11px Arial,sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+  .line.exp{border-color:var(--bad);background:#fbf0f1}.line.exp .tag{color:var(--bad)}
+  .line.sub{border-color:var(--tone);background:var(--wash)}.line.sub .tag{color:var(--tone)}
+  .line.kept .tag{color:var(--muted);font-weight:400}
+  .line .was{grid-column:1/-1;color:var(--muted);font-size:12px;text-decoration:line-through}
+  .ov{text-decoration:overline}
+  .tally{margin:8px 0 0;font:14px "Courier New",monospace;color:var(--muted)}
+  .verdict{margin:16px 0 6px;font:21px/1.32 Georgia,"Times New Roman",serif}
+  .verdict.problem{color:var(--bad)}.verdict.fixed{color:var(--tone)}
+  .changed{margin:4px 0 14px;padding:12px 14px;border-left:5px solid var(--tone);background:var(--wash);font:18px/1.42 Georgia,"Times New Roman",serif}
+  .changed b{display:block;margin-bottom:2px;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .act{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .go{display:inline-grid;justify-items:start;gap:1px;min-height:52px;padding:8px 18px;border:2px solid var(--tone);border-radius:7px;background:var(--tone);color:#fff;font-size:17px;font-weight:700}
+  .go small{font-size:12px;font-weight:400;opacity:.85}
+  .again{min-height:44px;padding:8px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+
+  .pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+  .pager button{min-height:46px;padding:8px 14px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:15px}
+  .pcount{color:#5b686b;font:13px "Courier New",monospace}
+
+  @media(max-width:640px){
+    body{padding:12px 8px 22px}.stage{padding:15px 11px}
+    .verdict{font-size:18px}.changed{font-size:16px}
+    .steps{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .step{font-size:12px}.wide{display:none}
+    .plot text{font-size:17px}.plot .t,.plot .tb,.plot .ew{font-size:18px}
+    .ideas li{grid-template-columns:minmax(0,1fr)}.ideas button{grid-column:1;grid-row:auto;justify-self:start}
+    .line{font-size:13px;grid-template-columns:minmax(0,1fr)}.line.ind{margin-left:10px}
+  }
+  @media(max-width:430px){.step{font-size:11px;padding:6px 2px}table.log{font-size:12px}table.log th,table.log td{padding:3px 6px}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+  .calc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 18px;margin:10px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--tone);border-radius:4px;background:#fbfcfb;font:14px/1.5 "Courier New",monospace}
+  .calc h3{grid-column:1/-1;margin:0;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .calc ol{margin:0;padding:0 0 0 1.4em}.calc li{margin:0}
+  @media(max-width:640px){.calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}}
+
+  .explain{margin:-4px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .explain p{margin:0}.explain p+p{margin-top:8px}
+  .explain b{color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;margin-right:6px}
+  .calc .why .why-list{margin:6px 0 0;padding-left:22px}.calc .why .why-list li{margin:3px 0}
+  .calc .why{grid-column:1/-1;margin:2px 0 8px;font:17px/1.45 Georgia,"Times New Roman",serif;color:var(--ink,#1d292b)}
+  .calc ol:empty{display:none}.calc .tablewrap,.calc .tablewrap+*{grid-column:1/-1}.calc .tablewrap{margin-top:6px}
+  .act{margin-top:14px}
+  [data-tone="intro"]{--tone:#3b4a4c;--wash:#eef1f0}
+  .summary{margin:-4px 0 16px;font:italic 21px/1.4 Georgia,"Times New Roman",serif}
+  .defs{margin:0 0 16px;padding:0;list-style:none;display:grid;gap:8px}
+  .defs li{padding:9px 14px;border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:4px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .defs li b{display:block;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .defs .src{color:var(--muted);font:12px Arial,sans-serif}
+  table.olog{margin:8px auto 0;border-collapse:collapse;font:13px "Courier New",monospace}
+  table.olog th,table.olog td{padding:2px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  table.olog th{font:700 11px Arial,sans-serif;color:var(--muted)}
+  @media(max-width:640px){.explain,.calc .why,.defs li{font-size:16px}.summary{font-size:18px}}
+  @media(max-width:560px){.steps{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Unit 2 synthesis</p>
+  <h1>Imperfect-information extensive-form games</h1>
+  <nav class="steps" role="tablist" aria-label="Concepts and seven steps">
+    <button class="step" role="tab" id="tab-0" aria-controls="stage-0" data-tone="intro"><b>0</b>Overview</button>
+    <button class="step" role="tab" id="tab-1" aria-controls="stage-1" data-tone="hid"><b>1</b>Hidden</button>
+    <button class="step" role="tab" id="tab-2" aria-controls="stage-2" data-tone="rec"><b>2</b>Recall</button>
+    <button class="step" role="tab" id="tab-3" aria-controls="stage-3" data-tone="seq"><b>3</b>Sequence</button>
+    <button class="step" role="tab" id="tab-4" aria-controls="stage-4" data-tone="reg"><b>4</b>Regret</button>
+    <button class="step" role="tab" id="tab-5" aria-controls="stage-5" data-tone="deep"><b>5</b>Deepify</button>
+    <button class="step" role="tab" id="tab-6" aria-controls="stage-6" data-tone="self"><b>6</b>Self-play</button>
+    <button class="step" role="tab" id="tab-7" aria-controls="stage-7" data-tone="meas"><b>7</b>Measure</button>
+  </nav>
+
+  <!-- 0 · Overview: summary, definitions (slide wording), the unit's main method on a simple example (illustrative) -->
+  <section class="stage" id="stage-0" role="tabpanel" aria-labelledby="tab-0" data-tone="intro">
+    <p class="kicker">0 · Overview</p>
+    <h2 tabindex="-1">Summary</h2>
+    <p class="summary">Solving games played in turns with hidden information, and scaling the methods to very large games.</p>
+    <ul class="defs">
+      <li><b>Definition 1: Extensive-form game</b>An extensive-form game is played on a game tree. The players move in turn, chance may deal cards or roll dice, and the payoffs sit at the terminal states. <span class="src">(4.3)</span></li>
+      <li><b>Definition 2: Information set</b>An information set groups the histories that a player cannot tell apart. The collection of a player's information sets is called that player's information partition. <span class="src">(4.3)</span></li>
+      <li><b>Definition 3: Perfect recall</b>A game has perfect recall when no player ever forgets their own actions or any information they have learned. <span class="src">(4.3)</span></li>
+      <li><b>Definition 4: Behavioral strategy</b>A behavioral strategy gives a probability distribution over actions at each of the player's information sets. <span class="src">(4.3)</span></li>
+      <li><b>Definition 5: Sequence form</b>The sequence form stores one probability for each whole sequence of actions. Expected utility is then linear in every player's strategy, just as in normal-form games. <span class="src">(4.3, slides 31 and 35)</span></li>
+      <li><b>Definition 6: Counterfactual regret minimization (CFR)</b>CFR minimizes regret over the whole game tree by thinking locally at each decision point. Each local learner is responsible for refining the behavior at its own decision point. <span class="src">(4.3, slides 38–39)</span></li>
+      <li><b>Definition 7: “Deepifying” game-theoretic algorithms</b>Deepifying keeps an algorithm such as fictitious play, double oracle or CFR, but replaces its expensive step with a neural network that approximates it. <span class="src">(4.4, slide 4)</span></li>
+      <li><b>Definition 8: Exploitability</b>Exploitability measures how much a best response gains against a strategy. It is 0 exactly at a Nash equilibrium, and lower is better. <span class="src">(4.4, slides 26 and 44)</span></li>
+    </ul>
+    <h2 tabindex="-1" style="font-size:22px">How does CFR learn at a single decision point?</h2>
+    <div class="explain"><p>CFR places a small no-regret learner at every decision point of the game tree, and the usual choice is regret matching. This example (our own, not from the slides) shows regret matching on its own, in rock-paper-scissors: each player picks rock, paper or scissors, rock beats scissors, scissors beats paper, and paper beats rock, and the winner takes 1 from the loser. For each action, a player keeps a running regret: how much more they would have won so far by always playing that action instead of what they actually played. Each round, the player picks each action with probability proportional to its positive regret.</p><p>Here both players learn this way against each other for 400 rounds, starting with all their regret on one action: rock for the row player and scissors for the column player. The table shows that the strategy played in each round keeps jumping from one action to another. The chart shows the row player's average strategy, which settles close to the equilibrium of playing each action with probability ⅓.</p></div>
+    <svg class="plot" id="ov-plot" viewBox="0 0 640 240" role="img"></svg>
+    <div class="player" id="ov-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="tablewrap"><table class="olog" id="ov-log" aria-label="Every step of the run"></table></div>
+  </section>
+
+  <!-- 1 · Hidden (4.3 slides 2, 4–7) -->
+  <section class="stage" id="stage-1" role="tabpanel" aria-labelledby="tab-1" data-tone="hid" hidden>
+    <p class="kicker">1 · Hidden</p>
+    <h2 tabindex="-1">In Kuhn poker, Player 2 holds the <span class="m">Q</span> and Player 1 bets. Should Player 2 fold or call?</h2>
+    <div class="explain"><p><b>The idea</b>An extensive-form game is played on a game tree, where players move in turn and some information may be hidden. An information set groups the histories that a player cannot tell apart.</p><p><b>The example</b>Kuhn poker uses three cards, J, Q and K, and each player is dealt one. Here Player 2 holds the <span class="m">Q</span>, so Player 1 holds the J or the K. Player 1 bets, and Player 2 must decide whether to fold or call.</p></div>
+    <svg class="plot" id="h-plot" viewBox="0 0 640 244" role="img"></svg>
+    <div class="calc" id="h-calc"><h3 id="h-calh">The issue</h3><p class="why" id="h-why">If Player 2 could see Player 1's card, every information set would contain a single history. Player 2 could then simply pick the best reply to each card. In real poker, however, Player 1's card is hidden.</p><ol id="h-rule"></ol></div>
+    <div class="act"><button type="button" class="go" id="h-go">Hide Player 1's card<small>imperfect information</small></button><button type="button" class="again" id="h-again" hidden>Show Player 1's card again</button></div>
+  </section>
+
+  <!-- 2 · Recall (4.3 slides 11, 26–29) -->
+  <section class="stage" id="stage-2" role="tabpanel" aria-labelledby="tab-2" data-tone="rec" hidden>
+    <p class="kicker">2 · Recall</p>
+    <h2 tabindex="-1">One player picks <span class="m">a</span> or <span class="m">b</span>, and later <span class="m">c</span> or <span class="m">d</span>. Can a behavioral strategy play <span class="m">ac</span> and <span class="m">bd</span> half the time each?</h2>
+    <div class="explain"><p><b>The idea</b>A behavioral strategy chooses a probability distribution over actions at each information set. A normal-form strategy instead mixes over complete plans, which fix one action at every decision. Are the two equally powerful?</p><p><b>The example</b>A single player first picks <span class="m">a</span> or <span class="m">b</span>, and later picks <span class="m">c</span> or <span class="m">d</span>. We want to play the plan <span class="m">ac</span> half the time and the plan <span class="m">bd</span> the other half.</p></div>
+    <svg class="plot" id="r-plot" viewBox="0 0 640 230" role="img"></svg>
+    <div class="calc" id="r-calc"><h3 id="r-calh">The issue</h3><p class="why" id="r-why">Suppose the player forgets the first move, so both second decisions fall into one information set (imperfect recall). A behavioral strategy must then play <span class="m">c</span> with the same probability <span class="m">q</span> at both nodes. If it plays <span class="m">a</span> with probability <span class="m">p</span>, reaching <span class="m">ac</span> needs <span class="m">p·q = ½</span> and reaching <span class="m">bd</span> needs <span class="m">(1 − p)(1 − q) = ½</span>. No values of <span class="m">p</span> and <span class="m">q</span> satisfy both.</p><ol id="r-rule"></ol></div>
+    <div class="act"><button type="button" class="go" id="r-go">Remember the first move<small>perfect recall</small></button><button type="button" class="again" id="r-again" hidden>Forget the first move again</button></div>
+  </section>
+
+  <!-- 3 · Sequence form (4.3 slides 31, 33–35) -->
+  <section class="stage" id="stage-3" role="tabpanel" aria-labelledby="tab-3" data-tone="seq" hidden>
+    <p class="kicker">3 · Sequence</p>
+    <h2 tabindex="-1" id="q-h2">With a behavioral strategy, what is the probability of reaching the marked terminal state?</h2>
+    <div class="explain"><p><b>The idea</b>To optimize over strategies, we want expected utility to be a simple function of the strategy. With behavioral strategies, the probability of reaching a terminal state is the product of the player's probabilities along the path.</p><p><b>The example</b>In a small tree, Player 1 reaches the marked terminal state by taking two actions, with probabilities 0.1 and 0.8.</p></div>
+    <svg class="plot" id="q-plot" viewBox="0 0 640 250" role="img"></svg>
+    <div class="calc" id="q-calc"><h3 id="q-calh">The issue</h3><p class="why" id="q-why">The probability of reaching the marked state is <span class="m">0.1 × 0.8</span>, a product of two of Player 1's variables. When these are the variables we optimize, the product makes expected utility non-convex in the player's strategy.</p><ol id="q-rule"></ol></div>
+    <p class="readout" id="q-read"></p>
+    <div class="act"><button type="button" class="go" id="q-go">Store probability for whole sequences<small>sequence form</small></button><button type="button" class="again" id="q-again" hidden>Behavioral strategy again</button></div>
+  </section>
+
+  <!-- 4 · Regret (4.3 slides 38–39) -->
+  <section class="stage" id="stage-4" role="tabpanel" aria-labelledby="tab-4" data-tone="reg" hidden>
+    <p class="kicker">4 · Regret</p>
+    <h2 tabindex="-1">In Kuhn poker, Player 1 wants to learn a strategy from repeated play.</h2>
+    <div class="explain"><p><b>The idea</b>A no-regret learner can learn a strategy from repeated play, but it needs a set of strategies to choose among.</p><p><b>The example</b>We want Player 1 in Kuhn poker to learn a good strategy by playing many hands. Player 1 makes up to two decisions in a hand (whether to bet first, and whether to call if Player 2 bets after a check) for each of the three cards they might hold.</p></div>
+    <svg class="plot" id="g-plot" viewBox="0 0 640 230" role="img"></svg>
+    <div class="calc" id="g-calc"><h3 id="g-calh">The issue</h3><p class="why" id="g-why">In normal form, a single learner must choose among all 27 complete plans of Player 1. The number of plans grows exponentially with the size of the game tree.</p><ol id="g-rule"></ol></div>
+    <div class="act"><button type="button" class="go" id="g-go">A local learner at each decision point<small>counterfactual regret minimization</small></button><button type="button" class="again" id="g-again" hidden>One learner over all plans again</button></div>
+  </section>
+
+  <!-- 5 · Deepify (4.4 slides 2, 4–8) -->
+  <section class="stage" id="stage-5" role="tabpanel" aria-labelledby="tab-5" data-tone="deep" hidden>
+    <p class="kicker">5 · Deepify</p>
+    <h2 tabindex="-1">How do we scale to very large games such as Go or Stratego?</h2>
+    <div class="explain"><p><b>The idea</b>Fictitious play, double oracle and CFR have clear theoretical foundations, but each of them relies on an expensive step.</p><p><b>The example</b>Pick an algorithm: fictitious play, double oracle or CFR. Each box below is one line of that algorithm.</p></div>
+    <div class="algs" role="group" aria-label="Algorithm"><button type="button" data-alg="fp" aria-pressed="true">Fictitious play</button><button type="button" data-alg="do" aria-pressed="false">Double oracle</button><button type="button" data-alg="cfr" aria-pressed="false">CFR</button></div>
+    <div class="algo" id="d-algo" aria-live="polite"></div>
+    <p class="tally" id="d-tally"></p>
+    <div class="calc" id="d-calc"><h3 id="d-calh">The issue</h3><p class="why" id="d-why">Fictitious play and double oracle need an exact best response at every iteration, and CFR keeps a regret for every action at every information set. In games as large as Go or Stratego, these exact steps are far too expensive.</p><ol id="d-rule"></ol></div>
+    <div class="act"><button type="button" class="go" id="d-go">Approximate the expensive step with a neural network<small>neural fictitious self-play · policy-space response oracles · Deep CFR</small></button><button type="button" class="again" id="d-again" hidden>Exact algorithm again</button></div>
+  </section>
+
+  <!-- 6 · Self-play (4.4 slides 11–27) -->
+  <section class="stage" id="stage-6" role="tabpanel" aria-labelledby="tab-6" data-tone="self" hidden>
+    <p class="kicker">6 · Self-play</p>
+    <h2 tabindex="-1">In matching pennies, both players update their policies at the same time with exact gradients, starting from <span class="m">(0.7, 0.5)</span>. Will their current policies converge?</h2>
+    <div class="explain"><p><b>The idea</b>Another way to scale is to insist on behavioral strategies, called policies, with a probability distribution at each information state. The players then improve their policies with policy gradients in self-play (choice I in the slides).</p><p><b>The example</b>In matching pennies, Player 1 wins when the two coins match and Player 2 wins when they differ. Both players update the logits of their policies with exact gradients, starting from <span class="m">(0.7, 0.5)</span>. The Nash equilibrium is <span class="m">(0.5, 0.5)</span>.</p></div>
+    <svg class="plot sq" id="s-plot" viewBox="0 0 360 330" role="img"></svg>
+    <div class="player" id="s-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="s-calc"><h3 id="s-calh">The issue</h3><p class="why" id="s-why">Even with exact gradients and simultaneous updates, after 400 steps the current strategies still circle <span class="m">(0.5, 0.5)</span>, and the circles grow. Exact tabular methods can cycle too; only the average strategies converge to the set of equilibria.</p><ol id="s-rule"></ol></div>
+    <div class="act"><button type="button" class="go" id="s-go">Add attraction toward a reference policy<small>ρ = (0.8, 0.2), α = 0.5</small></button><button type="button" class="again" id="s-again" hidden>No regularization again</button></div>
+  </section>
+
+  <!-- 7 · Measure (4.4 slides 26–28, 44) -->
+  <section class="stage" id="stage-7" role="tabpanel" aria-labelledby="tab-7" data-tone="meas" hidden>
+    <p class="kicker">7 · Measure</p>
+    <h2 tabindex="-1">Which of these four strategy pairs is closest to an equilibrium?</h2>
+    <div class="explain"><p><b>The idea</b>Exploitability measures how much a best response gains against a strategy. It is 0 exactly at a Nash equilibrium.</p><p><b>The example</b>We compare the three strategy pairs from step 6 with a fourth run, in which the strength of the attraction toward <span class="m">ρ</span> is reduced over time, <span class="m">α<sub>k</sub> = 0.5/(1 + k/50)</span> (our choice of schedule). In matching pennies, the exploitability of a pair <span class="m">(p<sub>1</sub>, q<sub>1</sub>)</span> is <span class="m">|2p<sub>1</sub> − 1| + |2q<sub>1</sub> − 1|</span>.</p></div>
+    <div class="calc" id="m-calc"><h3 id="m-calh">The issue</h3><p class="why" id="m-why">Both runs with attraction toward <span class="m">ρ</span> converge, and the run without regularization cycles. But converging does not tell us how close the result is to an equilibrium.</p><ol id="m-rule"></ol></div>
+    <table class="log" id="m-log" aria-label="Strategy pairs from step 6"></table>
+    <div class="act"><button type="button" class="go" id="m-go">Measure exploitability<small>gap = |2p₁ − 1| + |2q₁ − 1|</small></button><button type="button" class="again" id="m-again" hidden>Hide exploitability</button></div>
+  </section>
+
+  <div class="pager"><button type="button" id="prev">←<span class="wide"> Previous</span></button><span class="pcount" id="pcount">overview</span><button type="button" id="next"><span class="wide" id="next-label">Next: Hidden </span>→</button></div>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id)};
+  var NS="http://www.w3.org/2000/svg";
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+  function txt(s,x,y,cls,parent,anchor){var t=el("text",{x:x,y:y,"text-anchor":anchor||"middle"},parent);if(cls)t.setAttribute("class",cls);t.textContent=s;return t}
+  function verdict(){}  /* no end-of-run line (user, 2026-12-18) */
+  function done(p){swapButtons(p,true)}
+  function undone(p){swapButtons(p,false)}
+  var REDUCED=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function clearVerdict(){}
+  var TEXT={"h": ["If Player 2 could see Player 1's card, every information set would contain a single history. Player 2 could then simply pick the best reply to each card. In real poker, however, Player 1's card is hidden.", "With the card hidden, Player 2 cannot tell whether Player 1 holds the J or the K. Both histories fall into one information set, and Player 2 must choose the same action in both. Imperfect information means that backward induction and purely local reasoning no longer work. The collection of a player's information sets is called that player's information partition."], "r": ["Suppose the player forgets the first move, so both second decisions fall into one information set (imperfect recall). A behavioral strategy must then play <span class=\"m\">c</span> with the same probability <span class=\"m\">q</span> at both nodes. If it plays <span class=\"m\">a</span> with probability <span class=\"m\">p</span>, reaching <span class=\"m\">ac</span> needs <span class=\"m\">p·q = ½</span> and reaching <span class=\"m\">bd</span> needs <span class=\"m\">(1 − p)(1 − q) = ½</span>. No values of <span class=\"m\">p</span> and <span class=\"m\">q</span> satisfy both.", "With perfect recall, no player forgets their own actions or any information they have learned. Kuhn's theorem says that under perfect recall, normal-form strategies and behavioral strategies are equally powerful: they can induce the same distribution over terminal states. The theorem no longer holds if the player does not have perfect recall."], "q": ["The probability of reaching the marked state is <span class=\"m\">0.1 × 0.8</span>, a product of two of Player 1's variables. When these are the variables we optimize, the product makes expected utility non-convex in the player's strategy.", "The sequence form instead stores one probability for each whole sequence of actions. These probabilities must be consistent: all are non-negative, the empty sequence at the root has probability 1, and the probability flowing into each decision point equals the total flowing out of it. Expected utility is then linear in this strategy representation, just as in normal-form games."], "g": ["In normal form, a single learner must choose among all 27 complete plans of Player 1. The number of plans grows exponentially with the size of the game tree.", "Counterfactual regret minimization (CFR) minimizes regret over the whole tree by thinking locally at each decision point. Each local learner is responsible for refining the behavior at its own decision point. The local learners can use regret matching, multiplicative weights, or another no-regret method."], "d": ["Fictitious play and double oracle need an exact best response at every iteration, and CFR keeps a regret for every action at every information set. In games as large as Go or Stratego, these exact steps are far too expensive.", "“Deepifying” keeps the algorithm, whether fictitious play, double oracle or CFR, but replaces its expensive step with a neural network that approximates it. The result keeps clear theoretical foundations and a clear split of tasks. It is still costly, though: learning a strong best response is expensive, and growing and evaluating a population of policies takes memory and simulation."], "s": ["Even with exact gradients and simultaneous updates, after 400 steps the current strategies still circle <span class=\"m\">(0.5, 0.5)</span>, and the circles grow. Exact tabular methods can cycle too; only the average strategies converge to the set of equilibria.", "Choice III in the slides adds regularization to force convergence. Each player is pulled toward a reference policy <span class=\"m\">ρ</span> that gives every action positive probability. A fixed strength <span class=\"m\">α &gt; 0</span> leads to a regularized equilibrium, which differs from the original game's equilibrium. To approach the original equilibrium, a popular approach is to reduce the regularization over time (“annealing”)."], "m": ["Both runs with attraction toward <span class=\"m\">ρ</span> converge, and the run without regularization cycles. But converging does not tell us how close the result is to an equilibrium.", "Measuring exploitability tells us whether the resulting policies are hard to exploit. Here we can compute it exactly, and lower is better. The run with a fixed attraction toward <span class=\"m\">ρ</span> converges, but to a regularized equilibrium rather than to the Nash equilibrium: the pull toward <span class=\"m\">ρ</span> biases the answer, so it stays exploitable, just as on slide 25. Reducing <span class=\"m\">α</span> over time (“annealing”, slide 24) keeps the convergence and removes most of the bias. Reducing it too quickly would bring the cycling back."]};
+  /* box under each run: "The issue" before the button, "The solution" after it (text shows at once) */
+  function swapButtons(p,good){$(p+"-go").hidden=good;$(p+"-again").hidden=!good;if(TEXT[p]){$(p+"-calh").textContent=good?"The solution":"The issue";$(p+"-why").innerHTML=TEXT[p][good?1:0]}}
+  /* Player (as in m1-u1): frames 0..n; render(k); finish() once the last frame shows; reduced motion draws the finished run */
+  var LOCK={};  /* boards are written once, from the final frame (user: a table of all values, no per-iterate updates) */
+  function Player(p){
+    var box=$(p+"-player"),bPlay=box.querySelector('[data-act="play"]'),bStep=box.querySelector('[data-act="step"]'),bRe=box.querySelector('[data-act="replay"]'),pk=box.querySelector(".pk");
+    var me={n:0,k:0,timer:null,render:null,finish:null,delay:null,label:null,played:false,ended:false};
+    function lab(){pk.textContent=me.label?me.label(me.k):"step "+me.k+" of "+me.n;bPlay.textContent=me.timer?"Pause":"Play";bPlay.setAttribute("aria-pressed",me.timer?"true":"false");bPlay.disabled=me.k>=me.n&&!me.timer;bStep.disabled=me.k>=me.n}
+    function stop(){if(me.timer){clearTimeout(me.timer);me.timer=null}lab()}
+    function go(k){me.k=k;me.render(k);if(k>=me.n&&!me.ended){me.ended=true;stop();me.finish()}lab()}
+    function tick(){if(me.k>=me.n){stop();return}go(me.k+1);if(me.k<me.n)me.timer=setTimeout(tick,me.delay(me.k));else stop()}
+    me.play=function(){if(REDUCED){go(me.n);return}if(me.timer||me.k>=me.n)return;me.played=true;me.timer=setTimeout(tick,me.delay(me.k));lab()};
+    me.pause=stop;
+    me.load=function(o){stop();me.n=o.n;me.render=o.render;me.finish=o.finish;me.delay=o.delay||function(){return 600};me.label=o.label||null;me.ended=false;LOCK[p]=false;try{o.render(o.n)}catch(e){}LOCK[p]=true;
+      if(REDUCED){go(me.n);return}go(0);if(o.auto)me.play()};
+    bPlay.addEventListener("click",function(){if(me.timer)stop();else me.play()});
+    bStep.addEventListener("click",function(){stop();if(me.k<me.n)go(me.k+1)});
+    bRe.addEventListener("click",function(){stop();me.ended=false;go(0);if(!REDUCED)me.play()});
+    return me;
+  }
+  function node(svg,x,y,label,lx){el("circle",{cx:x,cy:y,r:9,class:"node"},svg);if(label)txt(label,x+(lx||0),y-15,"t",svg)}
+  function edge(svg,x1,y1,x2,y2,label,hot,lside){
+    var dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy);
+    el("line",{x1:x1+dx/L*9,y1:y1+dy/L*9,x2:x2-dx/L*9,y2:y2-dy/L*9,class:"edge"+(hot?" hot":"")},svg);
+    if(label){var mx=(x1+x2)/2,my=(y1+y2)/2,s=lside?-1:1;txt(label,mx+s*(6+10*Math.abs(dy)/L),my+4,"ew "+(hot?"good":"plain"),svg,lside?"end":"start")}
+  }
+
+  /* 1 · Hidden: Player 2 holds Q after a bet; Player 1 holds J or K */
+  function hidDraw(good){
+    var svg=$("h-plot");svg.replaceChildren();
+    /* rows: set label y=22, history labels y=62, outline boxes 76–116 around the nodes only, edges to leaves at y=196,
+       fold/call labels at the edge midpoints (x < 260 and x > 380), caption y=232; nothing shares a row */
+    var xs=[200,440],y=96,labs=["Player 1: J, bets","Player 1: K, bets"];
+    xs.forEach(function(x,i){
+      el("circle",{cx:x,cy:y,r:9,class:"node"},svg);txt(labs[i],x,62,"t",svg);
+      edge(svg,x,y,x-55,y+92,"fold",false,true);edge(svg,x,y,x+55,y+92,"call",false,false);
+      el("circle",{cx:x-55,cy:y+100,r:4,class:"leaf"},svg);el("circle",{cx:x+55,cy:y+100,r:4,class:"leaf"},svg);
+    });
+    if(good){el("rect",{x:170,y:y-20,width:300,height:40,rx:14,class:"iset good"},svg);txt("one information set",320,22,"lbl good",svg)}
+    else{xs.forEach(function(x){el("rect",{x:x-26,y:y-20,width:52,height:40,rx:14,class:"iset bad"},svg)});txt("two information sets",320,22,"lbl bad",svg)}
+    txt("Player 2 decides (holds Q)",320,232,"",svg);
+    svg.setAttribute("aria-label",good?"Two histories, Player 1 holds J or K and bets, grouped in one information set for Player 2":"Two histories, each its own information set for Player 2");
+    if(good){verdict("h-verdict","fixed","Imperfect information: Player 1 holds J or K. Player 2 cannot tell. One information set, one choice for both.");done("h")}
+    else{verdict("h-verdict","problem","Perfect information: Player 2 sees Player 1's card. All information sets are singletons: two histories, two choices.");undone("h")}
+  }
+  $("h-go").addEventListener("click",function(){hidDraw(true)});$("h-again").addEventListener("click",function(){hidDraw(false);$("h-go").focus()});
+
+  /* 2 · Recall: forgetful player. Mixed: ac 1/2, bd 1/2. Behavioral with one information set at the second move: P(ac)=pq, P(bd)=(1-p)(1-q); pq=1/2 and (1-p)(1-q)=1/2 force p+q=1, pq=1/2: no real solution. */
+  function recDraw(good){
+    var svg=$("r-plot");svg.replaceChildren();
+    var rx=320,ry=34,A=[190,110],B=[450,110],leaves=[[130,190,"ac"],[250,190,"ad"],[390,190,"bc"],[510,190,"bd"]];
+    node(svg,rx,ry,"");
+    edge(svg,rx,ry,A[0],A[1],"a",good,true);edge(svg,rx,ry,B[0],B[1],"b",good,false);
+    node(svg,A[0],A[1],"");node(svg,B[0],B[1],"");
+    [[A,leaves[0],"c",true],[A,leaves[1],"d",false],[B,leaves[2],"c",true],[B,leaves[3],"d",false]].forEach(function(e){
+      var hot=good&&(e[1][2]==="ac"||e[1][2]==="bd");
+      edge(svg,e[0][0],e[0][1],e[1][0],e[1][1],e[2],hot,e[3]);
+      el("circle",{cx:e[1][0],cy:e[1][1]+9,r:4,class:"leaf"},svg);
+      var pr=(e[1][2]==="ac"||e[1][2]==="bd")?"½":"0";
+      txt(e[1][2]+": "+pr,e[1][0],e[1][1]+30,"tb",svg)});
+    if(good){[A,B].forEach(function(n,i){el("rect",{x:n[0]-36,y:n[1]-22,width:72,height:44,rx:14,class:"iset good"},svg)});txt("two information sets",320,116,"lbl good",svg)}
+    else{el("rect",{x:150,y:88,width:340,height:44,rx:16,class:"iset bad"},svg);txt("one information set",320,80,"lbl bad",svg)}
+    txt(good?"a: ½, b: ½":"a: p, b: 1 − p",rx+22,ry+4,"t",svg,"start");
+    svg.setAttribute("aria-label",good?"Tree with the second move split into two information sets; the target reaches ac and bd with probability one half each":"Tree where the second move is one information set covering both nodes");
+    if(good){verdict("r-verdict","fixed","Perfect recall: a with probability ½, then c after a and d after b. The behavioral strategy reaches ac ½ and bd ½, the same distribution as the mix.");done("r")}
+    else{verdict("r-verdict","problem","Imperfect recall: the player forgets a or b. A behavioral strategy plays c with one probability q at both nodes: it needs p·q = ½ and (1 − p)(1 − q) = ½, which no p, q satisfy.");undone("r")}
+  }
+  $("r-go").addEventListener("click",function(){recDraw(true)});$("r-again").addEventListener("click",function(){recDraw(false);$("r-go").focus()});
+
+  /* 3 · Sequence form: slide example, Player 1 0.1/0.9, Player 2 0.6/0.4, then Player 1 0.8/0.2; Nature 1/6 */
+  function seqDraw(good){
+    var svg=$("q-plot");svg.replaceChildren();
+    var P1=[320,40],C=[200,110],D=[440,110],P2=[200,110],E=[140,180],F=[260,180],G=[260,180];
+    txt("Nature: 1/6",P1[0],P1[1]-18,"t",svg);
+    node(svg,P1[0],P1[1],"");txt("Pl1",P1[0]+16,P1[1]+4,"t",svg,"start");
+    edge(svg,P1[0],P1[1],C[0],C[1],good?"0.1":"0.1",true,true);edge(svg,P1[0],P1[1],D[0],D[1],good?"0.9":"0.9",false,false);
+    el("circle",{cx:D[0],cy:D[1]+9,r:4,class:"leaf"},svg);
+    node(svg,P2[0],P2[1],"");txt("Pl2",P2[0]-16,P2[1]+4,"t",svg,"end");
+    edge(svg,P2[0],P2[1],E[0],E[1],"0.6",false,true);edge(svg,P2[0],P2[1],F[0],F[1],"0.4",true,false);
+    el("circle",{cx:E[0],cy:E[1]+9,r:4,class:"leaf"},svg);
+    node(svg,G[0],G[1],"");txt("Pl1",G[0]+16,G[1]+4,"t",svg,"start");
+    edge(svg,G[0],G[1],G[0]-50,240,good?"0.08":"0.8",true,true);edge(svg,G[0],G[1],G[0]+50,240,good?"0.02":"0.2",false,false);
+    el("circle",{cx:G[0]-50,cy:240,r:5,class:"leaf"},svg);el("circle",{cx:G[0]+50,cy:240,r:4,class:"leaf"},svg);
+    txt("marked terminal state",G[0]-62,244,"lbl good",svg,"end");
+    if(good)txt("0.08 + 0.02 = 0.1",G[0]+90,214,"t",svg,"start");
+    $("q-h2").textContent=good?"With a sequence-form strategy, what is the probability of reaching the marked terminal state?":"With a behavioral strategy, what is the probability of reaching the marked terminal state?";
+    var reach=1/6*0.1*0.4*0.8, reach2=1/6*0.08*0.4;
+    $("q-read").innerHTML=good?"1/6 (Nature) × <b>0.08</b> (Pl1) × 0.4 (Pl2) = "+reach2.toFixed(5):"1/6 (Nature) × <b>0.1</b> (Pl1) × 0.4 (Pl2) × <b>0.8</b> (Pl1) = "+reach.toFixed(5);
+    svg.setAttribute("aria-label",good?"Tree with Player 1's sequence probabilities 0.1, 0.9, 0.08 and 0.02":"Tree with Player 1's behavioral probabilities 0.1, 0.9, 0.8 and 0.2");
+    if(good){verdict("q-verdict","fixed","Sequence form: one Player 1 variable on the path, 0.08. Nonlinearity is gone.");done("q")}
+    else{verdict("q-verdict","problem","Behavioral: two Player 1 variables on the path, 0.1 × 0.8. When these are variables being optimized, we have a product! Non-convexity in player's strategy.");undone("q")}
+  }
+  $("q-go").addEventListener("click",function(){seqDraw(true)});$("q-again").addEventListener("click",function(){seqDraw(false);$("q-go").focus()});
+
+  /* 4 · Regret: 27 reduced normal-form plans of Player 1 in Kuhn poker (3 per card: bet, check-fold, check-call) vs 6 decision points */
+  function regDraw(good){
+    var svg=$("g-plot");svg.replaceChildren();
+    for(var i=0;i<27;i++){var c=i%9,r=Math.floor(i/9);el("rect",{x:40+c*26,y:40+r*26,width:22,height:22,rx:3,class:"cell"+(good?" dim":"")},svg)}
+    txt("27 plans",157,140,good?"t":"lbl bad",svg);
+    if(!good){el("rect",{x:32,y:32,width:250,height:88,rx:8,class:"box bad",style:"fill:none"},svg);txt("one learner over all 27 plans",157,170,"lbl bad",svg)}
+    if(good){
+      var cards=["J","Q","K"];
+      cards.forEach(function(cd,k){
+        var y=26+k*64;
+        el("rect",{x:350,y:y,width:120,height:44,rx:6,class:"box good"},svg);txt(cd+": check / bet",410,y+27,"t",svg);
+        el("rect",{x:490,y:y,width:120,height:44,rx:6,class:"box good"},svg);txt(cd+": fold / call",550,y+27,"t",svg);
+      });
+      txt("6 local learners, 2 actions each",480,222,"lbl good",svg);
+    }
+    svg.setAttribute("aria-label",good?"27 plans greyed out; six local learners, one per decision point":"A grid of 27 plans, with one learner over all of them");
+    if(good){verdict("g-verdict","fixed","CFR: one local learner at each of Player 1's 6 decision points, 2 actions each.");done("g")}
+    else{verdict("g-verdict","problem","Normal form: one learner over the 27 plans of Player 1. Exponentially-sized object.");undone("g")}
+  }
+  $("g-go").addEventListener("click",function(){regDraw(true)});$("g-again").addEventListener("click",function(){regDraw(false);$("g-go").focus()});
+
+  /* 5 · Deepify (4.4 slides 5–7): the algorithm as boxes; "exp" boxes are the expensive exact steps, "rep" boxes are replaced
+         too (slide 7), "keep" boxes stay. Each replaced box carries its substitute in the slides' words. */
+  var ALGS={
+    fp:{title:"Algorithm 1 · Fictitious play",deep:"Neural fictitious self-play (NFSP) · fictitious play + deep reinforcement learning",lines:[
+      {t:"<span class='ov'>π</span>ᵢ ← uniform_policy()"},{t:"while is_time_left() do"},
+      {t:"bᵢ ← best_response(<span class='ov'>π</span>₋ᵢ)",ind:1,exp:"exact best response",sub:"bᵢ ← best-response policy learned with deep reinforcement learning",subTag:"learned"},
+      {t:"<span class='ov'>π</span>ᵢ ← update_average(<span class='ov'>π</span>ᵢ, bᵢ)",ind:1,rep:1,sub:"<span class='ov'>π</span>ᵢ ← separate average-policy network, fit from a reservoir of behavior",subTag:"network"},
+      {t:"end while"},{t:"return <span class='ov'>π</span>"}],
+      before:"Fictitious play: an exact best response at every iteration. Same expensive primitive as double oracle: best response.",
+      after:"Neural fictitious self-play (NFSP) learns a best-response policy, and fits a separate network for the average policy from a stored sample of past behavior. It keeps the fictitious-play loop."},
+    do:{title:"Algorithm 2 · Double oracle",deep:"Policy-space response oracles (PSRO) · response oracles + deep reinforcement learning",lines:[
+      {t:"Sᵢ ← {uniform_policy()}"},{t:"while is_time_left() do"},
+      {t:"σ ← nash(S₁ × S₂)",ind:1,rep:1,sub:"σ ← meta-solver mixes the population in an empirical game",subTag:"meta-solver"},
+      {t:"bᵢ ← best_response(σ₋ᵢ)",ind:1,exp:"exact best response",sub:"bᵢ ← best-response policy learned with deep reinforcement learning",subTag:"learned"},
+      {t:"Sᵢ ← Sᵢ ∪ {bᵢ}",ind:1},{t:"end while"},{t:"return σ"}],
+      before:"Double oracle: an exact best response at every iteration. Same expensive primitive as fictitious play: best response.",
+      after:"Policy-space response oracles (PSRO) grows a population of policies and uses a meta-solver to choose how to mix them in an empirical game between the policies. It keeps the double-oracle loop of adding best responses."},
+    cfr:{title:"Counterfactual regret minimization (CFR) · a local learning signal at each information set I",deep:"Deep CFR · counterfactual regret minimization + deep learning",lines:[
+      {t:"r<sub>t</sub>(I, a) = v<sub>i</sub><sup>π<sub>t</sub></sup>(I, a) − v<sub>i</sub><sup>π<sub>t</sub></sup>(I)",exp:"exact, every I and a",sub:"sampled counterfactual advantages",subTag:"sampled"},
+      {t:"R<sub>t</sub>(I, a) = Σ<sub>τ ≤ t</sub> r<sub>τ</sub>(I, a)",exp:"a table entry per I, a",sub:"R̂<sub>t</sub>(I, a): predictions fit proportional to cumulative regrets",subTag:"network"},
+      {t:"π<sub>t+1</sub>(a | I) = [R<sub>t</sub>(I, a)]<sub>+</sub> / Σ<sub>b</sub> [R<sub>t</sub>(I, b)]<sub>+</sub>",sub2:"π<sub>t+1</sub>(a | I) = [R̂<sub>t</sub>(I, a)]<sub>+</sub> / Σ<sub>b</sub> [R̂<sub>t</sub>(I, b)]<sub>+</sub>"},
+      {t:"average strategy, one entry per I, a",rep:1,sub:"average strategy fit without a complete tabular representation",subTag:"network"}],
+      before:"CFR: exact counterfactual regrets, stored for every information set and action.",
+      after:"Deep CFR learns the regrets with a network and then applies regret matching to them. It fits sampled counterfactual advantages and the average strategy without storing a complete table. It keeps regret matching."}
+  };
+  var ALG="fp",DEEP=false;
+  function deepDraw(good){
+    DEEP=good;var A=ALGS[ALG],h="<p class='ttl'>"+(good?A.deep:A.title)+"</p>",kept=0,repl=0;
+    A.lines.forEach(function(l){var cls="line"+(l.ind?" ind":""),tag="",body=l.t,was="";
+      var replaced=l.exp||l.rep;
+      if(!good){if(l.exp){cls+=" exp";tag="expensive: "+l.exp}}
+      else if(replaced){cls+=" sub";tag="replaced: "+l.subTag;body=l.sub;was="<span class='was'>"+l.t+"</span>";repl++}
+      else{cls+=" kept";tag="kept";if(l.sub2)body=l.sub2;kept++}
+      h+="<div class='"+cls+"'><span>"+body+"</span><span class='tag'>"+tag+"</span>"+was+"</div>"});
+    $("d-algo").innerHTML=h;
+    $("d-tally").textContent=good?"kept "+kept+(kept===1?" line":" lines")+", replaced "+repl+": the expensive step is approximated, the algorithm stays":"";
+    if(good){verdict("d-verdict","fixed",A.after);done("d")}
+    else{verdict("d-verdict","problem",A.before+(ALG==="cfr"?"":" Learning a strong best response is expensive.")+" In Go or Stratego, exact steps do not scale.");undone("d")}
+  }
+  Array.from(document.querySelectorAll(".algs button")).forEach(function(b){b.addEventListener("click",function(){
+    ALG=b.dataset.alg;document.querySelectorAll(".algs button").forEach(function(c){c.setAttribute("aria-pressed",String(c===b))});deepDraw(DEEP)})});
+  $("d-go").addEventListener("click",function(){deepDraw(true)});$("d-again").addEventListener("click",function(){deepDraw(false);$("d-go").focus()});
+
+  /* 6 · Self-play: matching pennies, Player 1 wins on a match. x = P1 P(heads), y = P2 P(heads).
+     Exact softmax policy gradient on logits, simultaneous, eta = 0.5, minus alpha * grad KL(pi || rho). */
+  function sm(t){var m=Math.max(t[0],t[1]),a=Math.exp(t[0]-m),b=Math.exp(t[1]-m);return [a/(a+b),b/(a+b)]}
+  function selfPlay(al,N){
+    var R=[0.8,0.2],eta=0.5,a=[Math.log(0.7/0.3),0],b=[0,0],tr=[],sx=0,sy=0;
+    function g(pi,q){var v=pi[0]*q[0]+pi[1]*q[1],kl=pi[0]*Math.log(pi[0]/R[0])+pi[1]*Math.log(pi[1]/R[1]);
+      return [0,1].map(function(i){return pi[i]*(q[i]-v)-alpha*pi[i]*(Math.log(pi[i]/R[i])-kl)})}
+    tr.push([0.7,0.5]);
+    for(var t=0;t<N;t++){var alpha=typeof al==="function"?al(t):al,p=sm(a),q=sm(b),x=p[0],y=q[0];
+      var ga=g(p,[2*y-1,-(2*y-1)]),gb=g(q,[-(2*x-1),2*x-1]);
+      a=[a[0]+eta*ga[0],a[1]+eta*ga[1]];b=[b[0]+eta*gb[0],b[1]+eta*gb[1]];
+      var P=sm(a)[0],Q=sm(b)[0];tr.push([P,Q]);sx+=P;sy+=Q}
+    return {tr:tr,avg:[sx/N,sy/N],last:tr[tr.length-1]};
+  }
+  var N6=400,PLAIN=selfPlay(0,N6),MAG=selfPlay(0.5,N6),ANN=selfPlay(function(t){return 0.5/(1+t/50)},N6);  /* annealed: slide 24 "reduce regularization over time" (schedule illustrative) */
+  var PO=Player("ov");
+  var selfPlayer=Player("s"),FR6=80;
+  function selfDraw(good,auto){
+    swapButtons("s",good);clearVerdict("s");
+    var run=good?MAG:PLAIN,per=N6/FR6;
+    (function(){var t=$("s-iter");if(!t){var w=document.createElement("div");w.className="tablewrap";t=document.createElement("table");t.className="olog iter";t.id="s-iter";t.setAttribute("aria-label","Every iterate of the run");w.appendChild(t);$("s-calc").appendChild(w)}
+      var gs=[["no regularization",PLAIN]];if(good)gs.push(["attraction toward ρ, α = 0.5",MAG]);
+      var h="<tr><th rowspan='2'>step k</th>"+gs.map(function(g){return "<th colspan='3' style='text-align:center'>"+g[0]+"</th>"}).join("")+"</tr><tr>"+gs.map(function(){return "<th>(x<sub>k</sub>, y<sub>k</sub>)</th><th>payoff to Player 1</th><th>exploitability</th>"}).join("")+"</tr>";
+      [0,1,2,5,10,25,50,100,200,300,400].forEach(function(k){h+="<tr><td>"+k+"</td>"+gs.map(function(g){var q=g[1].tr[k],x=q[0],y=q[1],u=(2*x-1)*(2*y-1);return "<td>("+x.toFixed(3)+", "+y.toFixed(3)+")</td><td>"+(u<0?"−":"")+Math.abs(u).toFixed(3)+"</td><td>"+(Math.abs(2*x-1)+Math.abs(2*y-1)).toFixed(3)+"</td>"}).join("")+"</tr>"});
+      t.innerHTML=h})();
+    $("s-plot").setAttribute("aria-label",good?"With attraction toward rho, the strategies spiral in to a point away from (0.5, 0.5)":"Without regularization, the strategies circle (0.5, 0.5) and spread out toward the edges");
+    selfPlayer.load({n:FR6,auto:auto,delay:function(){return 90},label:function(k){return "step "+Math.round(k*per)+" of "+N6},
+      render:function(k){
+        var svg=$("s-plot");svg.replaceChildren();
+        var x0=50,y0=290,S=260,sx=function(v){return x0+v*S},sy=function(v){return y0-v*S};
+        el("rect",{x:x0,y:y0-S,width:S,height:S,fill:"none",class:"axis"},svg);
+        [0,0.5,1].forEach(function(v){txt(String(v),sx(v),y0+16,"",svg);txt(String(v),x0-8,sy(v)+4,"",svg,"end")});
+        txt("Player 1: P(heads)",sx(0.5),y0+34,"",svg);
+        var yl=txt("Player 2: P(heads)",14,sy(0.5),"",svg);yl.setAttribute("transform","rotate(-90 14 "+sy(0.5)+")");
+        var m=Math.round(k*per),d="";
+        for(var i=0;i<=m;i++){var q=run.tr[i];d+=(i?"L":"M")+sx(q[0]).toFixed(1)+" "+sy(q[1]).toFixed(1)}
+        el("path",{d:d,class:"path "+(good?"good":"bad")},svg);
+        el("circle",{cx:sx(0.7),cy:sy(0.5),r:4.5,class:"pt "+(good?"good":"bad")},svg);
+        el("circle",{cx:sx(0.5),cy:sy(0.5),r:4,class:"star"},svg);txt("Nash",sx(0.5)-8,sy(0.5)-8,"t",svg,"end");
+        if(good){el("rect",{x:sx(0.8)-4,y:sy(0.8)-4,width:8,height:8,class:"star"},svg);txt("ρ",sx(0.8)+8,sy(0.8)+4,"t",svg,"start")}
+        var L=run.tr[m];el("circle",{cx:sx(L[0]),cy:sy(L[1]),r:5.5,class:"pt "+(good?"good":"bad")},svg);
+      },
+      finish:function(){
+        if(good){var L2=MAG.last;verdict("s-verdict","fixed","ρ = (0.8, 0.2) for both players, α = 0.5: after "+N6+" steps the current strategies converge to ("+L2[0].toFixed(2)+", "+L2[1].toFixed(2)+"), a regularized equilibrium, not the Nash equilibrium (0.5, 0.5).")}
+        else verdict("s-verdict","problem","Exact gradients, simultaneous updates: after "+N6+" steps the current strategies still circle (0.5, 0.5), and the circles grow.");
+      }});
+  }
+  $("s-go").addEventListener("click",function(){selfDraw(true,true)});$("s-again").addEventListener("click",function(){selfDraw(false,true);$("s-go").focus()});
+
+  /* 7 · Measure: slide 23's gap for matching pennies, |2p1 − 1| + |2q1 − 1| (both players' best-response gains) */
+  function nashConv(p){return Math.abs(2*p[1]-1)+Math.abs(2*p[0]-1)}
+  var ROWS=[["No regularization: current",PLAIN.last,"no, cycles"],["No regularization: average",PLAIN.avg,"yes"],["Fixed attraction toward ρ: current",MAG.last,"yes"],["Attraction toward ρ, α reduced over time: current",ANN.last,"yes"]];
+  function measDraw(good){
+    var h="<tr><th>Strategies after "+N6+" steps</th><th>(x, y)</th><th>Converge?</th>"+(good?"<th>Gap |2p₁ − 1| + |2q₁ − 1|</th>":"")+"</tr>";
+    ROWS.forEach(function(r){h+="<tr><td>"+r[0]+"</td><td>("+r[1][0].toFixed(2)+", "+r[1][1].toFixed(2)+")</td><td>"+r[2]+"</td>"+(good?"<td class='b'>"+nashConv(r[1]).toFixed(2)+"</td>":"")+"</tr>"});
+    $("m-log").innerHTML=h;
+    if(good){verdict("m-verdict","fixed","Exact exploitability, lower is better: no regularization, current "+nashConv(PLAIN.last).toFixed(2)+"; attraction toward ρ "+nashConv(MAG.last).toFixed(2)+"; no regularization, average "+nashConv(PLAIN.avg).toFixed(2)+".");done("m")}
+    else{verdict("m-verdict","problem","The run with attraction toward ρ converges. The run without regularization cycles. Converging does not say how close to equilibrium.");undone("m")}
+  }
+  $("m-go").addEventListener("click",function(){measDraw(true)});$("m-again").addEventListener("click",function(){measDraw(false);$("m-go").focus()});
+
+
+  /* 0 · Overview: the unit's main method on a simple example; chart grows with the run, table shows every step */
+  function overviewData(){var A=[[0,-1,1],[1,0,-1],[-1,1,0]];function rm(r){var p=r.map(function(v){return Math.max(v,0)}),s=p[0]+p[1]+p[2];return s>0?p.map(function(v){return v/s}):[1/3,1/3,1/3]}
+    var rx=[1,0,0],ry=[0,0,1],sx=[0,0,0],R=[],P=[],S=[],rows=[];var x0=rm(rx);R.push(x0[0]);P.push(x0[1]);S.push(x0[2]);
+    for(var t=1;t<=400;t++){var x=rm(rx),y=rm(ry);for(var i=0;i<3;i++)sx[i]+=x[i];
+      var ux=A.map(function(r){return r[0]*y[0]+r[1]*y[1]+r[2]*y[2]}),uy=[0,1,2].map(function(j){return -(A[0][j]*x[0]+A[1][j]*x[1]+A[2][j]*x[2])});
+      var ex=ux[0]*x[0]+ux[1]*x[1]+ux[2]*x[2],ey=uy[0]*y[0]+uy[1]*y[1]+uy[2]*y[2];for(var j=0;j<3;j++){rx[j]+=ux[j]-ex;ry[j]+=uy[j]-ey}
+      R.push(sx[0]/t);P.push(sx[1]/t);S.push(sx[2]/t);
+      if(t<=4||t%40===0)rows.push([t,x.map(function(v){return v.toFixed(2)}).join(", "),rx.map(function(v){return (v<0?"−":"")+Math.abs(v).toFixed(2)}).join(", "),(sx[0]/t).toFixed(3)+", "+(sx[1]/t).toFixed(3)+", "+(sx[2]/t).toFixed(3)])}
+    return {n:400,delay:20,xlab:"round",y:[0,1],yt:[0,1/3,2/3,1].map(function(v){return +v.toFixed(2)}),ylab:"row player's average strategy",series:[{name:"rock",color:"#7d2a33",vals:R,dy:6,fmt:function(v){return v.toFixed(2)}},{name:"paper",color:"#1f6b5c",vals:P,dash:"5 3",dy:8,fmt:function(v){return v.toFixed(2)}},{name:"scissors",color:"#5a4a8a",vals:S,dash:"2 3",dy:-8,fmt:function(v){return v.toFixed(2)}}],
+      head:["round t","x<sub>t</sub> (rock, paper, scissors)","regrets r<sub>t</sub>","average x̄"],rows:rows,
+      aria:"The row player's average strategy over 400 rounds of regret matching in self-play. The three probabilities settle close to one third each: 0.363, 0.339 and 0.298 after 400 rounds."}}
+  function overviewRun(){
+    var c=overviewData(),h="<tr>"+c.head.map(function(x){return "<th>"+x+"</th>"}).join("")+"</tr>";
+    c.rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});$("ov-log").innerHTML=h;
+    $("ov-plot").setAttribute("aria-label",c.aria);
+    PO.load({n:c.n,auto:false,label:function(k){return c.xlab+" "+k+" of "+c.n},delay:function(){return c.delay||500},finish:function(){},
+      render:function(k){var svg=$("ov-plot");svg.replaceChildren();if(c.render){c.render(svg,k);return}var W=640,H=240,pl=56,pr=150,pt=16,pb=30;
+        var sx=function(t){return pl+t/c.n*(W-pl-pr)},sy=function(v){return pt+(c.y[1]-v)/(c.y[1]-c.y[0])*(H-pt-pb)};
+        c.yt.forEach(function(v){el("line",{x1:pl,y1:sy(v),x2:W-pr,y2:sy(v),stroke:"#dfe5e3"},svg);txt(String(v).replace("-","−"),pl-6,sy(v)+4,"",svg,"end")});
+        [0,Math.round(c.n/2),c.n].forEach(function(t){txt(String(t),sx(t),H-12,"",svg)});txt(c.xlab,W-pr+18,H-12,"",svg,"start");
+        txt(c.ylab,pl,pt-4,"",svg,"start");
+        c.series.forEach(function(se,j){var d="";for(var t=0;t<=k;t++){d+=(t?"L":"M")+sx(t).toFixed(1)+" "+sy(se.vals[t]).toFixed(1)}
+          el("path",{d:d,fill:"none",stroke:se.color,"stroke-width":2.4,"stroke-dasharray":se.dash||""},svg);
+          for(var u=0;u<=k;u++)el("circle",{cx:sx(u),cy:sy(se.vals[u]),r:u===k?4.5:2.4,fill:se.color},svg);
+          var ty=sy(se.vals[k])+4+(se.dy||0);var lb=txt(se.name+" "+se.fmt(se.vals[k]),sx(k)+8,ty,"",svg,"start");lb.setAttribute("fill",se.color);lb.setAttribute("font-weight","700")})}});
+  }
+
+  /* navigation */
+  var tabs=Array.from(document.querySelectorAll(".step")),panels=Array.from(document.querySelectorAll(".stage")),cur=0;
+  var nextNames=["Hidden","Recall","Sequence","Regret","Deepify","Self-play","Measure",""];
+  function show(i,focus){if(cur===0&&i!==0)PO.pause();if(i===0&&!PO.played&&!PO.ended)PO.play();if(cur===6&&i!==6)selfPlayer.pause();cur=i;if(i===6&&!selfPlayer.played&&!selfPlayer.ended)selfPlayer.play();tabs.forEach(function(t,n){t.setAttribute("aria-selected",String(n===i));t.tabIndex=n===i?0:-1});panels.forEach(function(p,n){p.hidden=n!==i});
+    $("prev").disabled=i===0;$("next").disabled=i===panels.length-1;$("next-label").textContent=nextNames[i]?"Next: "+nextNames[i]+" ":"";$("pcount").textContent=i===0?"overview":i+" of "+(panels.length-1);
+    if(focus)panels[i].querySelector("h2").focus()}
+  tabs.forEach(function(t,i){t.addEventListener("click",function(){show(i,false)});t.addEventListener("keydown",function(e){var j=null;if(e.key==="ArrowRight")j=(i+1)%tabs.length;if(e.key==="ArrowLeft")j=(i+tabs.length-1)%tabs.length;if(e.key==="Home")j=0;if(e.key==="End")j=tabs.length-1;if(j!==null){e.preventDefault();show(j,false);tabs[j].focus()}})});
+  $("prev").addEventListener("click",function(){show(cur-1,true)});$("next").addEventListener("click",function(){show(cur+1,true)});
+
+  hidDraw(false);recDraw(false);seqDraw(false);regDraw(false);deepDraw(false);selfDraw(false,false);measDraw(false);overviewRun();show(0,false);
+})();
+</script>
+</body>
+</html>

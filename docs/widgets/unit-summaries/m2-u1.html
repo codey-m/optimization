@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can a learner keep up with an adversary?</title>
+<!--
+  6.7205.2x Module 2, Unit 1 summary (lectures 2.1–2.2). TA draft, 2026-12-17. Code base: m1-u2.html (same engine).
+  Source: Costis's deck Lecture_05-08 - Online Learning.pptx (workflow xlsx -5, rows 2.1–2.2): Lecture 5 = slides 2–20
+  (19–20 hidden), Lecture 6 = slides 21–33. Equations read from the slide images, 2026-12-17. Logs are natural (ln); the
+  slides write log, and the problem sets use ln (owner's call, 2026-12-17).
+    1 Leader     slides 10–12: bridges H/L, alternating jams (slide 11's table, extended to T = 20 days); FTL "pick the best
+                 performing action so far, break ties lexicographically"; "you hit a traffic jam every day incurring a loss
+                 of T; at least one bridge has at most T/2 traffic jams"; slide 12 "Randomization is necessary"; slide 13
+                 "choose a probability distribution x_t ... and sample".
+    2 Regret     slides 23–27: delta_t = <l_t, x_t>1 − l_t, r_t = sum delta_s (24); regret matching (25–26); slide 27's run
+                 exactly (l = (0.8, 0.2), start r = (2, 1); x ≈ (0.563, 0.437), (0.469, 0.531), (0.376, 0.624), (0.273,
+                 0.727), (0.145, 0.855)). Problem state: "playing the action for which we have the highest regret" (23).
+    3 Weights    slides 30–32: MWU x_{t+1}(i) ∝ exp(−eta L_t(i)); Regret_T ≤ log K/eta + eta T; eta = sqrt(log K / T) gives
+                 2 sqrt(T log K). Run on step 1's days.
+    4 Rate       slides 29 (RM: Regret_T ≤ sqrt(KT), "no learning rate to tune") and 32 ("Logarithmic dependence on K, with one
+                 learning rate to choose").
+  Illustrative (not from the slides): step 1's 20 days (slide 11 shows 5); the 50/50 mix in step 1; step 4's losses: K = 10
+  arms, T = 1,000, an adversary that jams FTL's arm each day (slide 12's strategy), replayed unchanged for RM and MWU.
+  Previews: m2_ps1_p1 (steps 1 and 4: the adversary who knows your rule), m2_ps1_p2 (steps 2–3: smoothing the leader).
+-->
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{--ink:#1d292b;--muted:#5a676a;--line:#cfd7d5;--paper:#f7f8f5;--a:#a31f34;--grey:#7b8785;--bad:#7d2a33;--curve:#3d4a4d;
+        --grad:#8e3b74;--grad-w:#f6eaf2;--geo:#267153;--geo-w:#e8f3ec;--samp:#684a8f;--samp-w:#f0ebf7;
+        --curv:#9a5b00;--curv-w:#fff2d9;--mom:#006b68;--mom-w:#e4f3f1;--adapt:#245a7a;--adapt-w:#e4eef5}
+  body{margin:0;padding:18px 16px 26px;background:var(--paper);color:var(--ink);font:16px/1.45 Arial,Helvetica,sans-serif}
+  main{max-width:840px;margin:auto}
+  button{font:inherit;cursor:pointer}button:disabled{cursor:default;opacity:.45}
+  button:focus-visible,h2:focus-visible{outline:3px solid #176ca5;outline-offset:3px}
+  [hidden]{display:none!important}
+  [data-tone="grad"]{--tone:var(--grad);--wash:var(--grad-w)}[data-tone="geo"]{--tone:var(--geo);--wash:var(--geo-w)}
+  [data-tone="samp"]{--tone:var(--samp);--wash:var(--samp-w)}[data-tone="curv"]{--tone:var(--curv);--wash:var(--curv-w)}
+  [data-tone="mom"]{--tone:var(--mom);--wash:var(--mom-w)}[data-tone="adapt"]{--tone:var(--adapt);--wash:var(--adapt-w)}
+  .eyebrow{margin:0 0 3px;color:var(--a);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+  h1{margin:0 0 14px;font:500 clamp(28px,5vw,38px)/1.1 Georgia,"Times New Roman",serif}
+  .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .step{display:grid;justify-items:center;gap:1px;padding:7px 4px;border:1px solid var(--line);border-top:4px solid var(--tone);border-radius:4px;background:#fff;color:#4a5659;font-size:14px}
+  .step b{font:700 12px "Courier New",monospace;color:var(--tone)}
+  .step[aria-selected="true"]{background:var(--wash);border-color:var(--tone);color:var(--ink);font-weight:700}
+  .stage{position:relative;padding:20px 20px 18px;border:1px solid var(--line);border-top:5px solid var(--tone);border-radius:8px;background:#fff}
+  .kicker{margin:0 0 2px;color:var(--tone);font:700 13px "Courier New",monospace;text-transform:uppercase}
+  h2{margin:0 0 14px;font:500 clamp(22px,4.2vw,29px)/1.22 Georgia,"Times New Roman",serif}
+  h2 .m,.m{font-family:"Courier New",monospace;font-size:.92em}
+
+  .plot{display:block;width:100%;height:auto;max-width:640px;margin:0 auto}
+  .plot text{font:12px Arial,sans-serif;fill:var(--muted)}
+  .plot .axis{stroke:#b9c2c0;stroke-width:1}
+  .plot .path{fill:none;stroke-width:1.8}
+  .plot .path.thin{stroke-width:1}
+  .plot .path.bad{stroke:var(--bad)}.plot .path.good{stroke:var(--tone)}
+  .plot .pt{stroke:#fff;stroke-width:1}
+  .plot .pt.bad{fill:var(--bad)}.plot .pt.good{fill:var(--tone)}
+  .plot .ring{fill:none;stroke:#d5dcda;stroke-width:1}
+  .plot .lbl{font-weight:700}
+  .plot .note{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}.plot .lbl.bad{fill:var(--bad)}.plot .lbl.good{fill:var(--tone)}
+  .plot .star{fill:var(--ink)}
+  .plot .grid{stroke:#eef1f0;stroke-width:1}
+  .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+  .pair figure{margin:0}.pair figcaption{font-size:13px;color:var(--muted);text-align:center}
+  table.iter{margin-top:14px}table.iter th.r-gd,table.iter th.r-new,table.iter th.r-alt,table.iter th.r-rms{text-align:center;border-bottom:2px solid currentColor}
+  table.log{margin:8px auto 0;border-collapse:collapse;font:14px "Courier New",monospace}
+  table.log th,table.log td{padding:3px 12px;border-bottom:1px solid var(--line);text-align:right}
+  table.log th{font:700 12px Arial,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  table.log td.b{color:var(--tone);font-weight:700}
+  table.log td.neg{color:var(--bad);font-weight:700}
+  .tablewrap{overflow-x:auto}
+
+  /* races: player, scoreboard, racer colours */
+  .player{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;margin:6px 0 0}
+  .player button{min-height:40px;min-width:44px;padding:6px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+  .player button[data-act="play"]{min-width:86px;border-color:var(--tone);color:var(--tone);font-weight:700}
+  .player .pk{min-width:12em;color:var(--muted);font:14px "Courier New",monospace;text-align:center}
+  table.board{width:100%;margin:10px 0 0;border-collapse:collapse;font:14px/1.35 "Courier New",monospace}
+  table.board th{padding:4px 8px;border-bottom:2px solid var(--line);color:var(--muted);font:700 12px Arial,sans-serif;text-align:left}
+  table.board td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.board td.num{text-align:right;white-space:nowrap;font-weight:700}
+  table.board th.num{text-align:right}
+  table.board .who{font:700 14px Arial,sans-serif;white-space:nowrap}
+  table.board .rule{color:var(--muted);font-size:13px}
+  .sw{display:inline-block;width:18px;height:0;margin:0 6px 3px 0;border-top:3px solid;vertical-align:middle}
+  .r-gd{color:var(--bad)}.r-new{color:var(--tone)}.r-alt{color:#24333a}
+  .r-rms{color:#6a3d8f}
+  .sw.r-alt{border-top-style:dashed}.sw.r-rms{border-top-style:dotted}
+  .plot .rp.r-rms{stroke:#6a3d8f;stroke-dasharray:2 3}.plot .rd.r-rms{fill:#6a3d8f}.plot .rc.r-rms{stroke:#6a3d8f}.plot .lbl.r-rms{fill:#6a3d8f}
+  .plot .leg{fill:#fff;fill-opacity:.92;stroke:#cfd7d5}
+  .plot .rp{fill:none;stroke-width:1.8}.plot .rp.r-gd{stroke:var(--bad)}.plot .rp.r-new{stroke:var(--tone)}.plot .rp.r-alt{stroke:#24333a;stroke-dasharray:5 3}
+  .plot .rd{stroke:#fff;stroke-width:1}.plot .rd.r-gd{fill:var(--bad)}.plot .rd.r-new{fill:var(--tone)}.plot .rd.r-alt{fill:#24333a}
+  .plot .rc{fill:none;stroke-width:2}.plot .rc.r-gd{stroke:var(--bad)}.plot .rc.r-new{stroke:var(--tone)}.plot .rc.r-alt{stroke:#24333a}
+  .plot .fn{fill:none;stroke:var(--curve);stroke-width:2}
+  .plot .tri{fill:#f3f6f5;stroke:var(--curve);stroke-width:1.5}
+  .plot .lbl.r-gd{fill:var(--bad)}.plot .lbl.r-new{fill:var(--tone)}.plot .lbl.r-alt{fill:#24333a}
+  details.src{margin:8px 0 0;font-size:14px;color:var(--muted)}details.src summary{cursor:pointer;min-height:32px}
+
+  .verdict{margin:16px 0 6px;font:21px/1.32 Georgia,"Times New Roman",serif}
+  .verdict.problem{color:var(--bad)}.verdict.fixed{color:var(--tone)}
+  .changed{margin:4px 0 14px;padding:12px 14px;border-left:5px solid var(--tone);background:var(--wash);font:18px/1.42 Georgia,"Times New Roman",serif}
+  .changed b{display:block;margin-bottom:2px;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .act{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .go{display:inline-grid;justify-items:start;gap:1px;min-height:52px;padding:8px 18px;border:2px solid var(--tone);border-radius:7px;background:var(--tone);color:#fff;font-size:17px;font-weight:700}
+  .go small{font-size:12px;font-weight:400;opacity:.85}
+  .again{min-height:44px;padding:8px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+
+  .pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+  .pager button{min-height:46px;padding:8px 14px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:15px}
+  .pcount{color:#5b686b;font:13px "Courier New",monospace}
+
+  .calc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 18px;margin:10px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--tone);border-radius:4px;background:#fbfcfb;font:14px/1.5 "Courier New",monospace}
+  .calc h3{grid-column:1/-1;margin:0;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .calc ol{margin:0;padding:0 0 0 1.4em}.calc li{margin:0}
+  .calc .now{align-self:start;padding:6px 10px;border-radius:4px;background:var(--wash);color:var(--ink)}
+  .calc .now b{color:var(--tone)}.calc .now .bad{color:var(--bad);font-weight:700}
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+  @media(max-width:640px){
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+    body{padding:12px 8px 22px}.stage{padding:15px 11px}
+    .verdict{font-size:18px}.changed{font-size:16px}
+    .steps{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .step{font-size:12px}.wide{display:none}
+    .pair{grid-template-columns:minmax(0,1fr)}
+    .plot text{font-size:17px}
+    table.log{font-size:12px}table.log th,table.log td{padding:3px 6px}
+    table.board tr:first-child{display:none}table.board tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;padding:6px 0;border-bottom:1px solid var(--line)}table.board td{border:0;padding:1px 0}table.board td.who{flex:1 0 100%;font-size:13px}table.board td.rule{flex:1 0 100%;font-size:12px}table.board td.num{font-size:13px}table.board td.num::before{content:attr(data-l) " ";color:var(--muted);font-weight:400}
+  }
+  @media(max-width:430px){.step{font-size:11px;padding:6px 2px}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+  .closing{margin:16px 2px 4px;color:var(--muted);font:italic 17px/1.45 Georgia,serif}
+
+  .explain{margin:-4px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .explain p{margin:0}.explain p+p{margin-top:8px}
+  .explain b{color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;margin-right:6px}
+  .calc .why .why-list{margin:6px 0 0;padding-left:22px}.calc .why .why-list li{margin:3px 0}
+  .calc .why{grid-column:1/-1;margin:2px 0 8px;font:17px/1.45 Georgia,"Times New Roman",serif;color:var(--ink,#1d292b)}
+  .calc ol:empty{display:none}.calc .tablewrap,.calc .tablewrap+*{grid-column:1/-1}.calc .tablewrap{margin-top:6px}
+  .act{margin-top:14px}
+  [data-tone="intro"]{--tone:#3b4a4c;--wash:#eef1f0}
+  .summary{margin:-4px 0 16px;font:italic 21px/1.4 Georgia,"Times New Roman",serif}
+  .defs{margin:0 0 16px;padding:0;list-style:none;display:grid;gap:8px}
+  .defs li{padding:9px 14px;border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:4px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .defs li b{display:block;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .defs .src{color:var(--muted);font:12px Arial,sans-serif}
+  table.olog{margin:8px auto 0;border-collapse:collapse;font:13px "Courier New",monospace}
+  table.olog th,table.olog td{padding:2px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  table.olog th{font:700 11px Arial,sans-serif;color:var(--muted)}
+  @media(max-width:640px){.explain,.calc .why,.defs li{font-size:16px}.summary{font-size:18px}}
+  @media(max-width:560px){.steps{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Unit 1 synthesis</p>
+  <h1>Can a learner keep up with an adversary?</h1>
+  <nav class="steps" role="tablist" aria-label="Overview and steps">
+    <button class="step" role="tab" id="tab-o" aria-controls="stage-o" data-tone="intro"><b>0</b>Overview</button>
+    <button class="step" role="tab" id="tab-1" aria-controls="stage-1" data-tone="grad"><b>1</b>Leader</button>
+    <button class="step" role="tab" id="tab-2" aria-controls="stage-2" data-tone="geo"><b>2</b>Regret</button>
+    <button class="step" role="tab" id="tab-3" aria-controls="stage-3" data-tone="samp"><b>3</b>Weights</button>
+    <button class="step" role="tab" id="tab-4" aria-controls="stage-4" data-tone="mom"><b>4</b>Rate</button>
+  </nav>
+
+  <!-- 0 · Overview: summary, definitions (slide wording), the unit's main method on a simple example (illustrative) -->
+  <section class="stage" id="stage-o" role="tabpanel" aria-labelledby="tab-o" data-tone="intro">
+    <p class="kicker">0 · Overview</p>
+    <h2 tabindex="-1">Summary</h2>
+    <p class="summary">Making repeated decisions against an adversary, while doing nearly as well as the best single choice in hindsight.</p>
+    <ul class="defs">
+      <li><b>Definition 1: Online learning</b>Each day <span class="m">t</span> you choose an action (or a distribution <span class="m">x<sub>t</sub></span> over actions), and an adversary chooses the losses <span class="m">ℓ<sub>t</sub></span>, e.g. which bridge has the traffic jam. Then the losses are revealed, and you suffer <span class="m">⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩</span>. <span class="src">(2.1)</span></li>
+      <li><b>Definition 2: Regret</b><span class="m">Regret<sub>T</sub> = Σ<sub>t</sub> ⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩ − min<sub>i</sub> Σ<sub>t</sub> ℓ<sub>t</sub>(i)</span>: your total loss minus the loss of the best fixed action in hindsight. <span class="src">(2.1)</span></li>
+      <li><b>Definition 3: Follow the Leader (FTL)</b>Pick the best performing action so far, break ties lexicographically. <span class="src">(slide 10)</span></li>
+      <li><b>Definition 4: Randomized algorithm</b>Choose a probability distribution <span class="m">x<sub>t</sub></span> over possible actions and sample. The adversary knows the algorithm you use to choose <span class="m">x<sub>t</sub></span>, not your sample. <span class="src">(slides 12–13)</span></li>
+      <li><b>Definition 5: No-regret (sublinear regret)</b><span class="m">Regret<sub>T</sub>/T → 0</span>: on average, you do as well as the best fixed action. <span class="src">(2.1–2.2)</span></li>
+      <li><b>Definition 6: Regret matching</b>Choose actions in proportion to your positive regret for not having chosen them: <span class="m">x<sub>t+1</sub>(i) = [r<sub>t</sub>(i)]⁺ / Σ<sub>j</sub> [r<sub>t</sub>(j)]⁺</span>. <span class="src">(slides 25–26)</span></li>
+      <li><b>Definition 7: Multiplicative weights</b><span class="m">x<sub>t+1</sub>(i) ∝ exp(−η L<sub>t</sub>(i))</span>, with <span class="m">L<sub>t</sub>(i)</span> the cumulative loss of action <span class="m">i</span>: iteratively downweight actions that have large loss. <span class="src">(slides 30–31)</span></li>
+      <li><b>Definition 8: Learning rate</b><span class="m">η</span> in multiplicative weights. Small <span class="m">η</span>: nearly uniform. Large <span class="m">η</span>: favor the lowest loss. <span class="m">η = √(ln K / T)</span> gives <span class="m">Regret<sub>T</sub> ≤ 2√(T ln K)</span>. <span class="src">(slide 32)</span></li>
+    </ul>
+    <h2 tabindex="-1" style="font-size:22px">Multiplicative weights on two bridges, <span class="m">η = 0.5</span>, for 10 days. Bridge H is jammed on days 1, 3, 4, 6, 7, 9; bridge L on days 2, 5, 8, 10.</h2>
+    <svg class="plot" id="ov-plot" viewBox="0 0 640 240" role="img"></svg>
+    <div class="player" id="ov-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="tablewrap"><table class="olog" id="ov-log" aria-label="Every step of the run"></table></div>
+  </section>
+
+  <section class="stage" id="stage-1" role="tabpanel" aria-labelledby="tab-1" data-tone="grad" hidden>
+    <p class="kicker">1 · Leader</p>
+    <h2 tabindex="-1">Two bridges, an adversary that knows your algorithm. Follow the Leader for <span class="m">T = 20</span> days.</h2>
+    <div class="explain"><p><b>The idea</b>Online learning: each day you choose an action, and an adversary chooses the losses, e.g. which bridge has the traffic jam. The adversary knows your algorithm. Then the losses are revealed, and you are judged by regret, your total loss minus the loss of the best fixed action in hindsight. Follow the Leader: pick the best performing action so far, break ties lexicographically.</p><p><b>The example</b>Two bridges, H and L; a traffic jam costs 1. The adversary knows your algorithm (slide 11's alternating jams, extended to <span class="m">T = 20</span> days).</p></div>
+    <svg class="plot" id="l-plot" viewBox="0 0 640 258" role="img"></svg>
+    <div class="player" id="l-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="l-calc"><h3 id="l-calh">The issue</h3><p class="why" id="l-why">Follow the Leader is deterministic, so the adversary can predict it and jam the bridge you will pick: you hit a traffic jam every day, loss 20, while at least one bridge has at most 10 jams. Regret <span class="m">10 = T/2</span>: it grows linearly.</p><ol id="l-rule"></ol><div class="tablewrap"><table class="board" id="l-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="l-go">Randomize<small>choose a distribution, then sample</small></button><button type="button" class="again" id="l-again" hidden>Follow the Leader again</button></div>
+  </section>
+
+  <section class="stage" id="stage-2" role="tabpanel" aria-labelledby="tab-2" data-tone="geo" hidden>
+    <p class="kicker">2 · Regret</p>
+    <h2 tabindex="-1">Losses <span class="m">ℓ = (0.8, 0.2)</span> each round, starting regret <span class="m">r = (2, 1)</span>. How should the mixture follow the regrets?</h2>
+    <div class="explain"><p><b>The idea</b>Track the regret for not having played each action: <span class="m">r<sub>t</sub>(i)</span> = your total loss − the total loss of action <span class="m">i</span> (slide 24). The action with the highest regret is the one that has done best so far, so playing it is exactly Follow the Leader.</p><p><b>The example</b>Two arms, losses <span class="m">ℓ = (0.8, 0.2)</span> every round, starting regret <span class="m">r = (2, 1)</span> (slide 27's run).</p></div>
+    <svg class="plot" id="r-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="r-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="r-calc"><h3 id="r-calh">The issue</h3><p class="why" id="r-why">Follow the Leader, written in regrets: play the action for which we have the highest regret for not having played it. It plays arm 1 for two rounds, then switches completely to arm 2 once <span class="m">r<sub>2</sub></span> edges past <span class="m">r<sub>1</sub></span> (2.20 against 2.00). Choices can change too abruptly round-to-round: small leads cause complete switch.</p><ol id="r-rule"></ol><div class="tablewrap"><table class="board" id="r-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="r-go">Regret matching<small>x<sub>t+1</sub>(i) = [r<sub>t</sub>(i)]⁺ / Σ<sub>j</sub> [r<sub>t</sub>(j)]⁺</small></button><button type="button" class="again" id="r-again" hidden>Follow the Leader again</button></div>
+  </section>
+
+  <section class="stage" id="stage-3" role="tabpanel" aria-labelledby="tab-3" data-tone="samp" hidden>
+    <p class="kicker">3 · Weights</p>
+    <h2 tabindex="-1">Step 1's days again: Follow the Leader against multiplicative weights.</h2>
+    <div class="explain"><p><b>The idea</b>Follow the Leader goes after the best action so far, so a lead of one jam flips the choice completely. Multiplicative weights smooths the choice instead.</p><p><b>The example</b>Step 1's 20 days again: Follow the Leader against multiplicative weights with <span class="m">η = √(ln K / T) = √(ln 2 / 20) = 0.186</span>.</p></div>
+    <svg class="plot" id="w-plot" viewBox="0 0 640 230" role="img"></svg>
+    <div class="player" id="w-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="w-calc"><h3 id="w-calh">The issue</h3><p class="why" id="w-why">Follow the Leader puts all weight on the leader, and the lead flips every day. Regret 10 after 20 days.</p><ol id="w-rule"></ol><p class="now" id="w-now" hidden></p><div class="tablewrap"><table class="board" id="w-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="w-go">Multiplicative weights<small>η = √(ln K / T)</small></button><button type="button" class="again" id="w-again" hidden>Follow the Leader only</button></div>
+  </section>
+
+  <section class="stage" id="stage-4" role="tabpanel" aria-labelledby="tab-4" data-tone="mom" hidden>
+    <p class="kicker">4 · Rate</p>
+    <h2 tabindex="-1"><span class="m">K = 10</span> arms, <span class="m">T = 1,000</span> days. Each day the adversary jams the arm Follow the Leader will pick.</h2>
+    <div class="explain"><p><b>The idea</b>How fast does regret grow with <span class="m">T</span>? Linear regret means the average loss never catches up with the best action; no-regret means <span class="m">Regret<sub>T</sub>/T → 0</span>.</p><p><b>The example</b><span class="m">K = 10</span> arms, <span class="m">T = 1,000</span> days; each day the adversary jams the arm Follow the Leader will pick (illustrative). The same losses are replayed for regret matching and multiplicative weights.</p></div>
+    <svg class="plot" id="b-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="b-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="b-calc"><h3 id="b-calh">The issue</h3><p class="why" id="b-why">Follow the Leader is jammed every day: regret <span class="m">900 = T(1 − 1/K)</span> after 1,000 days. Linear in <span class="m">T</span>.</p><ol id="b-rule"></ol><p class="now" id="b-now" hidden></p><div class="tablewrap"><table class="board" id="b-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="b-go">Regret matching and multiplicative weights<small>same losses, replayed</small></button><button type="button" class="again" id="b-again" hidden>Follow the Leader only</button></div>
+  </section>
+
+  <p class="closing">Next unit: you see only the loss of the bridge you took.</p>
+  <div class="pager"><button type="button" id="prev">←<span class="wide"> Previous</span></button><span class="pcount" id="pcount">1 of 5</span><button type="button" id="next"><span class="wide" id="next-label">Next: Leader </span>→</button></div>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id)};
+  var NS="http://www.w3.org/2000/svg";
+  var REDUCED=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+  function txt(s,x,y,cls,parent,anchor){var t=el("text",{x:x,y:y,"text-anchor":anchor||"middle"},parent);if(cls)t.setAttribute("class",cls);t.textContent=s;return t}
+  function fmt(v,d){return (v<0?"−":"")+Math.abs(v).toFixed(d)}
+  function sup(e){return String(e).replace("-","⁻").replace(/[0-9]/g,function(d){return "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]})}
+  function sci(v){var a=Math.abs(v);if(a===0)return "0";if(a>=0.01&&a<1e4)return (v<0?"−":"")+a.toFixed(a>=100?0:a>=1?2:3);var e=Math.floor(Math.log10(a)),m=a/Math.pow(10,e);return (v<0?"−":"")+m.toFixed(1)+"×10"+sup(e)}
+  function commas(n){return n.toLocaleString("en-US")}
+  function verdict(){}  /* no end-of-run line (user, 2026-12-18) */
+  function clearVerdict(){}
+  var TEXT={"l": ["Follow the Leader is deterministic, so the adversary can predict it and jam the bridge you will pick: you hit a traffic jam every day, loss 20, while at least one bridge has at most 10 jams. Regret <span class=\"m\">10 = T/2</span>: it grows linearly.", "Randomization is necessary. If your algorithm is deterministic, an adversary can perfectly predict what you will pick, put a jam on the bridge you chose, and keep the other bridge unjammed. Choose a probability distribution <span class=\"m\">x<sub>t</sub></span> over possible actions and sample. The adversary knows the algorithm you use to choose <span class=\"m\">x<sub>t</sub></span>, not your sample."], "r": ["Follow the Leader, written in regrets: play the action for which we have the highest regret for not having played it. It plays arm 1 for two rounds, then switches completely to arm 2 once <span class=\"m\">r<sub>2</sub></span> edges past <span class=\"m\">r<sub>1</sub></span> (2.20 against 2.00). Choices can change too abruptly round-to-round: small leads cause complete switch.", "Regret matching: choose actions in proportion to your regret for not having chosen them. But regrets can be negative (some actions can be really bad): threshold regrets at zero, then normalize. The mixture changes smoothly."], "w": ["Follow the Leader puts all weight on the leader, and the lead flips every day. Regret 10 after 20 days.", "Multiplicative weights updates: rather than going after the best action so far (FTL), smooth your choice of the action with the smallest cumulative loss. Equivalently: iteratively downweight actions that have large loss. Small <span class=\"m\">η</span>: nearly uniform. Large <span class=\"m\">η</span>: favor the lowest loss."], "b": ["Follow the Leader is jammed every day: regret <span class=\"m\">900 = T(1 − 1/K)</span> after 1,000 days. Linear in <span class=\"m\">T</span>.", "Regret matching: sublinear regret against any sequence of bounded losses, and no learning rate to tune: Regret<sub>T</sub> ≤ √(KT). Multiplicative weights with <span class=\"m\">η = √(ln K / T)</span>: Regret<sub>T</sub> ≤ 2√(T ln K). Logarithmic dependence on <span class=\"m\">K</span>, with one learning rate to choose."]};
+  /* box under each run: "The issue" before the button, "The solution" after it (text shows at once) */
+  function swapButtons(p,good){$(p+"-go").hidden=good;$(p+"-again").hidden=!good;if(TEXT[p]){$(p+"-calh").textContent=good?"The solution":"The issue";$(p+"-why").innerHTML=TEXT[p][good?1:0]}}
+  function dist(v){return Math.hypot(v[0],v[1])}
+
+  /* Player: frames 0..n; render(k); finish() once the last frame shows. label(k) gives the counter text.
+     prefers-reduced-motion: no timer; the finished race is drawn, and Step/Replay walk it by hand. */
+  var LOCK={};  /* boards are written once, from the final frame (user: a table of all values, no per-iterate updates) */
+  function Player(p){
+    var box=$(p+"-player"),bPlay=box.querySelector('[data-act="play"]'),bStep=box.querySelector('[data-act="step"]'),bRe=box.querySelector('[data-act="replay"]'),pk=box.querySelector(".pk");
+    var me={n:0,k:0,timer:null,render:null,finish:null,delay:null,label:null,played:false,ended:false};
+    function lab(){pk.textContent=me.label?me.label(me.k):"iteration "+me.k+" of "+me.n;bPlay.textContent=me.timer?"Pause":"Play";bPlay.setAttribute("aria-pressed",me.timer?"true":"false");bPlay.disabled=me.k>=me.n&&!me.timer;bStep.disabled=me.k>=me.n}
+    function stop(){if(me.timer){clearTimeout(me.timer);me.timer=null}lab()}
+    function go(k){me.k=k;me.render(k);if(k>=me.n&&!me.ended){me.ended=true;stop();me.finish()}lab()}
+    function tick(){if(me.k>=me.n){stop();return}go(me.k+1);if(me.k<me.n)me.timer=setTimeout(tick,me.delay(me.k));else stop()}
+    me.play=function(){if(REDUCED){go(me.n);return}if(me.timer||me.k>=me.n)return;me.played=true;me.timer=setTimeout(tick,me.delay(me.k));lab()};
+    me.pause=stop;
+    me.load=function(o){stop();me.n=o.n;me.render=o.render;me.finish=o.finish;me.delay=o.delay||function(){return 600};me.label=o.label||null;me.ended=false;LOCK[p]=false;try{o.render(o.n)}catch(e){}LOCK[p]=true;
+      if(REDUCED){go(me.n);return}go(0);if(o.auto)me.play()};
+    bPlay.addEventListener("click",function(){if(me.timer)stop();else me.play()});
+    bStep.addEventListener("click",function(){stop();if(me.k<me.n)go(me.k+1)});
+    bRe.addEventListener("click",function(){stop();me.ended=false;go(0);if(!REDUCED)me.play()});
+    return me;
+  }
+  /* scoreboard: one row per racer */
+  /* iterate table: one row per iterate; first column k (or a shared count), then for each method its input and f at the input */
+  /* legend in the plot's top-left corner: items = [[name, cls], ...] */
+  function legend(svg,items,x,y){y=y||8;var w=0;items.forEach(function(it){w=Math.max(w,it[0].length)});var bw=48+w*7.2;x=x===-1?640-bw-8:(x||8);
+    el("rect",{x:x,y:y,width:bw,height:10+items.length*18,rx:4,class:"leg"},svg);
+    items.forEach(function(it,i){var yy=y+14+i*18;var c=it[1]||"",hex=c.charAt(0)==="#";
+      el("line",hex?{x1:x+8,y1:yy,x2:x+34,y2:yy,stroke:c,"stroke-width":2.4,"stroke-dasharray":it[2]||"none"}:{x1:x+8,y1:yy,x2:x+34,y2:yy,class:"rp "+c,style:"stroke-width:2.4"},svg);
+      var t=txt(it[0],x+40,yy+4,"lbl"+(hex?"":" "+c),svg,"start");if(hex)t.setAttribute("fill",c)})}
+  function iters(p,first,groups,rows){
+    var t=$(p+"-iter");if(!t){var w=document.createElement("div");w.className="tablewrap";t=document.createElement("table");t.className="olog iter";t.id=p+"-iter";
+      t.setAttribute("aria-label","Every iterate of the run");w.appendChild(t);var b=$(p+"-board").closest(".tablewrap");b.parentNode.insertBefore(w,b.nextSibling)}
+    var h="<tr><th rowspan='2'>"+first+"</th>"+groups.map(function(g){return "<th colspan='"+g.cols.length+"' class='"+g.cls+"'>"+g.name+"</th>"}).join("")+"</tr><tr>";
+    groups.forEach(function(g){g.cols.forEach(function(c){h+="<th>"+c+"</th>"})});h+="</tr>";
+    rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});t.innerHTML=h}
+  function board(p,cols,rows){
+    var h="<tr>"+cols.map(function(c){return "<th"+(c.num?" class='num'":"")+">"+c.h+"</th>"}).join("")+"</tr>";
+    rows.forEach(function(r){h+="<tr><td class='who "+r.cls+"'><span class='sw "+r.cls+"'></span>"+r.name+"</td>"+r.cells.map(function(c,i){var col=cols[i+1];return "<td class='"+(col.num?"num":"rule")+"' data-l='"+col.h.replace(/<sub>k<\/sub>/g,"ₖ").replace(/<[^>]+>/g,"").replace(/'/g,"")+"'>"+c+"</td>"}).join("")+"</tr>"});
+    if(!LOCK[p])$(p+"-board").innerHTML=h;
+  }
+  function polyline(svg,pts,cls){if(!pts.length)return;var d="";pts.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:d,class:"rp "+cls},svg)}
+  function dots(svg,pts,cls,r){pts.forEach(function(q,i){el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:i===0?4.5:(r||2.6),class:"rd "+cls},svg)})}
+  function ring(svg,q,cls){if(q)el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:7.5,class:"rc "+cls},svg)}
+
+
+  var order=['ov','l', 'r', 'w', 'b'],cur=0,players={};order.forEach(function(k){players[k]=k.charAt(0)==="_"?{play:function(){},pause:function(){},played:true,ended:true}:Player(k)});
+
+  function lns(v){return "ln "+v}
+  /* 1 · Leader: slide 11's alternating jams, extended to 20 days. Day 1 (index 0): jam on H. */
+  var T1=20,DAY=function(t){return t%2===0?[1,0]:[0,1]};
+  var FTL1=[],MIX1=[],C1=[0,0],LF=0,LM=0,BEST1=[0];
+  (function(){for(var t=0;t<T1;t++){var a=C1[0]<=C1[1]?0:1,l=DAY(t);LF+=l[a];LM+=0.5*l[0]+0.5*l[1];C1[0]+=l[0];C1[1]+=l[1];FTL1.push({a:a,loss:LF,reg:LF-Math.min(C1[0],C1[1]),C:C1.slice()});MIX1.push({loss:LM,reg:LM-Math.min(C1[0],C1[1])})}})();
+  function grid(svg,k,good,x0,cw){
+    ["H","L"].forEach(function(b,r){txt(b,x0-14,34+r*30,"lbl",svg)});
+    for(var t=0;t<T1;t++){var l=DAY(t),cx=x0+t*cw+cw/2;if(t<9||t===T1-1||t%5===4)txt(String(t+1),cx,14,"",svg);
+      for(var r=0;r<2;r++){var on=t<k;el("rect",{x:x0+t*cw+1,y:20+r*30,width:cw-2,height:26,rx:3,fill:on&&l[r]?"#f3dfe2":"#f4f6f5",stroke:"#cfd7d5"},svg);
+        if(on){txt(String(l[r]),cx,38+r*30,"",svg);
+          if(!good&&FTL1[t].a===r)el("circle",{cx:cx,cy:33+r*30,r:11,class:"rc r-gd"},svg);
+          if(good)el("rect",{x:x0+t*cw+3,y:22+r*30,width:cw-6,height:22,rx:3,fill:"none",class:"rc r-new","stroke-dasharray":"3 2"},svg)}}}}
+  function regAxes(svg,x0,x1,y0,y1,XM,YM,xs,ys,xl,yl){var sx=function(t){return x0+t/XM*(x1-x0)},sy=function(v){return y1-v/YM*(y1-y0)};
+    ys.forEach(function(v){el("line",{x1:x0,y1:sy(v),x2:x1,y2:sy(v),class:"grid"},svg);txt(String(v),x0-6,sy(v)+4,"",svg,"end")});
+    xs.forEach(function(t,i){txt(commas(t),sx(t),y1+15,"",svg,i===xs.length-1?"end":"middle")});txt(xl,x1,y1+29,"",svg,"end");txt(yl,x0+4,y0-4,"",svg,"start");return [sx,sy]}
+  function leadDraw(good,auto){
+    swapButtons("l",good);clearVerdict("l");/*iters*/
+    (function(){var G=[{name:"Follow the Leader",cls:"r-gd",cols:["x<sub>t</sub>","loss ⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩","regret"]}];if(good)G.push({name:"mix 50/50",cls:"r-new",cols:["x<sub>t</sub>","loss ⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩","regret"]});
+      var R=[];for(var t=0;t<T1;t++){var l=DAY(t),a=FTL1[t].a,r=[t+1,"("+l[0]+", "+l[1]+")",a?"(0, 1)":"(1, 0)",l[a],FTL1[t].reg];if(good)r.push("(0.5, 0.5)","0.5",fmt(MIX1[t].reg,1));R.push(r)}
+      iters("l","day t",[{name:"",cls:"",cols:["jams ℓ<sub>t</sub> (H, L)"]}].concat(G),R)})();
+    $("l-plot").setAttribute("aria-label",good?"20 days of alternating jams. Mixing 50/50, expected loss 10, the same as the best bridge: regret 0.":"20 days of alternating jams. Follow the Leader always takes the jammed bridge: loss 20, best bridge 10, regret 10.");
+    players.l.load({n:T1,auto:auto,label:function(k){return "day "+k+" of "+T1},delay:function(){return 420},
+      render:function(k){var svg=$("l-plot");svg.replaceChildren();grid(svg,k,good,70,28);
+        var A=regAxes(svg,70,630,110,222,T1,10,[0,5,10,15,20],[0,5,10],"day","regret"),sx=A[0],sy=A[1];
+        var P=[[sx(0),sy(0)]];for(var t=0;t<k;t++)P.push([sx(t+1),sy(FTL1[t].reg)]);polyline(svg,P,"r-gd");ring(svg,P[P.length-1],"r-gd");
+        if(good){var Q=[[sx(0),sy(0)]];for(var u=0;u<k;u++)Q.push([sx(u+1),sy(MIX1[u].reg)]);polyline(svg,Q,"r-new");ring(svg,Q[Q.length-1],"r-new")}
+        var f=k?FTL1[k-1]:{loss:0,reg:0,C:[0,0]},m=k?MIX1[k-1]:{loss:0,reg:0};
+        var rows=[{cls:"r-gd",name:"Follow the Leader",cells:["pick the best performing action so far; break ties lexicographically",String(f.loss),"("+f.C[0]+", "+f.C[1]+")",String(f.reg)]}];
+        if(good)rows.push({cls:"r-new",name:"mix 50/50",cells:["x<sub>t</sub> = (1/2, 1/2), then sample",fmt(m.loss,1),"("+f.C[0]+", "+f.C[1]+")",fmt(m.reg,1)]});
+        /*legend*/legend(svg,good?[["Follow the Leader","r-gd"],["mix 50/50","r-new"]]:[["Follow the Leader","r-gd"]],74,112);board("l",[{h:"learner"},{h:"rule"},{h:"your loss",num:1},{h:"each bridge (H, L)",num:1},{h:"regret",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("l-verdict","fixed","Mixing 50/50: expected loss "+MIX1[T1-1].loss+", the best bridge's loss. The adversary cannot predict your sample, so it cannot jam the bridge you take.")}
+        else verdict("l-verdict","problem","Follow the Leader: you hit a traffic jam every day, loss "+LF+". At least one bridge has at most "+T1/2+" jams. Regret "+FTL1[T1-1].reg+" = T/2: it grows linearly.")}});
+  }
+  $("l-go").addEventListener("click",function(){leadDraw(true,true)});$("l-again").addEventListener("click",function(){leadDraw(false,true);$("l-go").focus()});
+
+  /* 2 · Regret: slide 27's run. delta_t = <l, x_t>1 − l; r_{t+1} = r_t + delta_t. */
+  var L2=[0.8,0.2],N2=5;
+  function rmRun(match){var r=[2,1],R=[r.slice()],X=[];for(var k=0;k<=N2;k++){var x;
+      if(match){var p=r.map(function(v){return Math.max(v,0)}),s=p[0]+p[1];x=p.map(function(v){return v/s})}else x=r[0]>=r[1]?[1,0]:[0,1];
+      X.push(x);var m=x[0]*L2[0]+x[1]*L2[1];r=[r[0]+m-L2[0],r[1]+m-L2[1]];R.push(r.slice())}return {R:R,X:X}}
+  var RM2=rmRun(true),AM2=rmRun(false);
+  function f3(v){return (v<0?"−":"")+(Math.abs(v)+1e-9).toFixed(3)}
+  function vec(v,d){return "("+v.map(function(z){return d===3?f3(z):fmt(z,d)}).join(", ")+")"}
+  function mix(x){var a=f3(x[0]);return "("+a+", "+(1-parseFloat(a)).toFixed(3)+")"}  /* slide 27 prints x₂ as 1 − x₁ */
+  function regDraw(good,auto){
+    swapButtons("r",good);clearVerdict("r");/*iters*/
+    (function(){var G=[{name:"Follow the Leader (highest regret)",cls:"r-gd",cols:["r<sub>k</sub>","x<sub>t</sub>","loss ⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩"]}];if(good)G.push({name:"regret matching",cls:"r-new",cols:["r<sub>k</sub>","x<sub>t</sub>","loss ⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩"]});
+      var R=[];for(var k=0;k<=N2;k++){var a=AM2.X[k],r=[k,vec(AM2.R[k],2),vec(a,0),(a[0]*L2[0]+a[1]*L2[1]).toFixed(1)];if(good){var x=RM2.X[k];r.push(vec(RM2.R[k],3),mix(x),f3(x[0]*L2[0]+x[1]*L2[1]))}R.push(r)}
+      iters("r","k",G,R)})();
+    var run=good?RM2:AM2;
+    $("r-plot").setAttribute("aria-label",good?"Regret matching: the regret vector moves smoothly from (2, 1) toward (0.41, 2.41); the mixture shifts step by step from (0.667, 0.333) to (0.145, 0.855).":"Highest regret: the learner plays arm 1 for two rounds, then jumps to arm 2 completely.");
+    players.r.load({n:N2,auto:auto,label:function(k){return "update "+k+" of "+N2},delay:function(){return 900},
+      render:function(k){var svg=$("r-plot");svg.replaceChildren();
+        var x0=60,x1=330,y0=14,y1=226,M=2.6,sx=function(v){return x0+v/M*(x1-x0)},sy=function(v){return y1-v/M*(y1-y0)};
+        [0,1,2].forEach(function(v){el("line",{x1:x0,y1:sy(v),x2:x1,y2:sy(v),class:"grid"},svg);el("line",{x1:sx(v),y1:y0,x2:sx(v),y2:y1,class:"grid"},svg);txt(String(v),x0-6,sy(v)+4,"",svg,"end");txt(String(v),sx(v),y1+15,"",svg)});
+        txt("r₁",x1,y1+29,"",svg,"end");txt("r₂",x0+4,y0+6,"",svg,"start");
+        var P=[];for(var i=0;i<=k;i++)P.push([sx(run.R[i][0]),sy(run.R[i][1])]);polyline(svg,P,good?"r-new":"r-gd");dots(svg,P,good?"r-new":"r-gd",3.5);ring(svg,P[k],good?"r-new":"r-gd");
+        var x=run.X[k],bx=400,bw=70,bh=170,by=200;txt("next mixture x",bx+bw+20,24,"lbl",svg);
+        [0,1].forEach(function(j){var h=x[j]*bh,X=bx+j*(bw+40);el("rect",{x:X,y:by-h,width:bw,height:h,class:good?"rd r-new":"rd r-gd",style:"transition:all .4s"},svg);el("rect",{x:X,y:by-bh,width:bw,height:bh,fill:"none",stroke:"#cfd7d5"},svg);
+          txt(good?(j?(1-parseFloat(f3(x[0]))).toFixed(3):f3(x[0])):String(x[j]),X+bw/2,by-h-6,"num",svg);txt("arm "+(j+1)+(j?" (ℓ = 0.2)":" (ℓ = 0.8)"),X+bw/2,by+18,"",svg)});
+        board("r",[{h:"learner"},{h:"rule"},{h:"r<sub>t</sub>",num:1},{h:"x<sub>t+1</sub>",num:1}],[
+          good?{cls:"r-new",name:"regret matching",cells:["x<sub>t+1</sub>(i) = [r<sub>t</sub>(i)]⁺ / Σ<sub>j</sub>[r<sub>t</sub>(j)]⁺",vec(run.R[k],3),mix(x)]}
+              :{cls:"r-gd",name:"Follow the Leader",cells:["play the action with the highest r<sub>t</sub>(i)",vec(run.R[k],2),vec(x,0)]}])},
+      finish:function(){
+        if(good){verdict("r-verdict","fixed","Regret matching on slide 27's run: x = (2/3, 1/3), then "+[1,2,3,4,5].map(function(i){return mix(RM2.X[i])}).join(", ")+". Arm 2 gains weight a little each round.")}
+        else verdict("r-verdict","problem","Highest regret: arm 1 for two rounds, then a complete switch to arm 2 once r₂ edges past r₁ (2.20 against 2.00). Choices can change too abruptly round-to-round: small leads cause complete switch.")}});
+  }
+  $("r-go").addEventListener("click",function(){regDraw(true,true)});$("r-again").addEventListener("click",function(){regDraw(false,true);$("r-go").focus()});
+
+  /* 3 · Weights: MWU on step 1's days, eta = sqrt(ln K / T), K = 2, T = 20. */
+  var ETA3=Math.sqrt(Math.log(2)/T1),BND3=2*Math.sqrt(T1*Math.log(2)),MW3=[];
+  (function(){var C=[0,0],L=0;for(var t=0;t<T1;t++){var w=C.map(function(c){return Math.exp(-ETA3*c)}),s=w[0]+w[1],x=[w[0]/s,w[1]/s],l=DAY(t);L+=x[0]*l[0]+x[1]*l[1];C[0]+=l[0];C[1]+=l[1];MW3.push({x:x,loss:L,reg:L-Math.min(C[0],C[1]),C:C.slice()})}})();
+  function wDraw(good,auto){
+    swapButtons("w",good);clearVerdict("w");/*iters*/
+    (function(){var G=[{name:"Follow the Leader",cls:"r-gd",cols:["x<sub>t</sub>","loss ⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩","regret"]}];if(good)G.push({name:"multiplicative weights",cls:"r-new",cols:["x<sub>t</sub>","loss ⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩","regret"]});
+      var R=[];for(var t=0;t<T1;t++){var l=DAY(t),a=FTL1[t].a,r=[t+1,"("+l[0]+", "+l[1]+")",a?"(0, 1)":"(1, 0)",l[a],FTL1[t].reg];if(good){var x=MW3[t].x;r.push("("+x[0].toFixed(3)+", "+x[1].toFixed(3)+")",(x[0]*l[0]+x[1]*l[1]).toFixed(3),MW3[t].reg.toFixed(2))}R.push(r)}
+      iters("w","day t",[{name:"",cls:"",cols:["jams ℓ<sub>t</sub> (H, L)"]}].concat(G),R)})();
+    $("w-rule").innerHTML=good?"<li>K = 2 bridges, T = 20 days</li><li>η = √(ln K / T) = √(ln 2 / 20) = "+ETA3.toFixed(3)+"</li><li>x<sub>t+1</sub>(i) = exp(−η L<sub>t</sub>(i)) / Σ<sub>j</sub> exp(−η L<sub>t</sub>(j))</li><li>Regret<sub>T</sub> ≤ ln K/η + ηT = 2√(T ln K) = "+BND3.toFixed(2)+"</li>"
+      :"<li>Follow the Leader has no stepsize: it is the limit η → ∞, all weight on the smallest L<sub>t</sub>(i)</li>";
+    $("w-plot").setAttribute("aria-label",good?"Regret over 20 days: Follow the Leader climbs to 10; multiplicative weights stays near 0, ending at "+MW3[T1-1].reg.toFixed(2)+".":"Regret over 20 days: Follow the Leader climbs to 10.");
+    players.w.load({n:T1,auto:auto,label:function(k){return "day "+k+" of "+T1},delay:function(){return 420},
+      render:function(k){var svg=$("w-plot");svg.replaceChildren();
+        var A=regAxes(svg,60,630,18,196,T1,10,[0,5,10,15,20],[0,2,4,6,8,10],"day","regret"),sx=A[0],sy=A[1];
+        if(good){el("line",{x1:sx(0),y1:sy(BND3),x2:sx(T1),y2:sy(BND3),class:"rp r-alt"},svg);txt("bound 2√(T ln K) at T = 20: "+BND3.toFixed(2),sx(0.3),sy(BND3)-6,"lbl note r-alt",svg,"start")}
+        var P=[[sx(0),sy(0)]];for(var t=0;t<k;t++)P.push([sx(t+1),sy(FTL1[t].reg)]);polyline(svg,P,"r-gd");ring(svg,P[k],"r-gd");
+        if(good){var Q=[[sx(0),sy(0)]];for(var u=0;u<k;u++)Q.push([sx(u+1),sy(MW3[u].reg)]);polyline(svg,Q,"r-new");ring(svg,Q[k],"r-new")}
+        var f=k?FTL1[k-1]:{loss:0,reg:0,C:[0,0]},m=k?MW3[k-1]:{x:[0.5,0.5],loss:0,reg:0,C:[0,0]};
+        $("w-now").innerHTML=good?"day "+k+": L = ("+m.C[0]+", "+m.C[1]+"), next x = ("+(k?MW3[k-1]:m).x.map(function(v){return v.toFixed(3)}).join(", ")+"), regret <b>"+m.reg.toFixed(2)+"</b>":"day "+k+": FTL regret <span class='bad'>"+f.reg+"</span>";
+        var rows=[{cls:"r-gd",name:"Follow the Leader",cells:["all weight on the smallest L<sub>t</sub>(i)",String(f.loss),String(f.reg)]}];
+        if(good)rows.push({cls:"r-new",name:"multiplicative weights",cells:["x<sub>t+1</sub>(i) ∝ exp(−η L<sub>t</sub>(i)), η = "+ETA3.toFixed(3),m.loss.toFixed(2),m.reg.toFixed(2)]});
+        /*legend*/legend(svg,good?[["Follow the Leader","r-gd"],["multiplicative weights","r-new"],["bound 2√(T ln K)","r-alt"]]:[["Follow the Leader","r-gd"]],-1,100);board("w",[{h:"learner"},{h:"rule"},{h:"your loss",num:1},{h:"regret",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("w-verdict","fixed","Multiplicative weights, η = "+ETA3.toFixed(3)+": a one-jam lead moves the mixture only slightly. Regret after 20 days: "+MW3[T1-1].reg.toFixed(2)+", under the bound "+BND3.toFixed(2)+".")}
+        else verdict("w-verdict","problem","Follow the Leader puts all weight on the leader, and the lead flips every day. Regret "+FTL1[T1-1].reg+" after 20 days.")}});
+  }
+  $("w-go").addEventListener("click",function(){wDraw(true,true)});$("w-again").addEventListener("click",function(){wDraw(false,true);$("w-go").focus()});
+
+  /* 4 · Rate: K = 10, T = 1000. Adaptive adversary: each day, loss 1 on FTL's arm (lowest cumulative loss, lowest index on ties),
+         0 elsewhere. RM and MWU (eta = sqrt(ln K / T)) are replayed on the same loss vectors. */
+  var K4=10,T4=1000,ETA4=Math.sqrt(Math.log(K4)/T4),F4=[0],RM4=[0],MW4=[0],XR4=[0],XM4=[0],LR4=[0],LM4=[0];
+  (function(){var cl=[],R=[],Cm=[],lf=0,lr=0,lm=0,i;for(i=0;i<K4;i++){cl.push(0);R.push(0);Cm.push(0)}
+    for(var t=0;t<T4;t++){var a=0;for(i=1;i<K4;i++)if(cl[i]<cl[a])a=i;
+      var p=R.map(function(v){return Math.max(v,0)}),s=p.reduce(function(u,v){return u+v},0),x=s>0?p.map(function(v){return v/s}):p.map(function(){return 1/K4});
+      var w=Cm.map(function(c){return Math.exp(-ETA4*c)}),ws=w.reduce(function(u,v){return u+v},0);
+      var mr=x[a],mm=w[a]/ws;lf+=1;lr+=mr;lm+=mm;R=R.map(function(v,j){return v+mr-(j===a?1:0)});Cm[a]+=1;cl[a]+=1;
+      XR4.push(mr);XM4.push(mm);LR4.push(lr);LM4.push(lm);var b=Math.min.apply(null,cl);F4.push(lf-b);RM4.push(lr-b);MW4.push(lm-b)}})();
+  var FR4=40,PER4=T4/FR4;
+  function bDraw(good,auto){
+    swapButtons("b",good);clearVerdict("b");/*iters*/
+    (function(){var c=["x<sub>t</sub>(jammed arm)","total loss","regret"],G=[{name:"Follow the Leader",cls:"r-gd",cols:c}];if(good)G.push({name:"regret matching",cls:"r-new",cols:c},{name:"multiplicative weights",cls:"r-alt",cols:c});
+      var R=[];[1,2,3,4,5,10,50,100,250,500,750,1000].forEach(function(t){var r=[commas(t),"1",commas(t),commas(F4[t])];if(good)r.push(XR4[t].toFixed(3),LR4[t].toFixed(2),RM4[t].toFixed(2),XM4[t].toFixed(3),LM4[t].toFixed(2),MW4[t].toFixed(2));R.push(r)});
+      iters("b","day t",G,R)})();
+    $("b-rule").innerHTML=good?"<li>Regret matching: no learning rate to tune. Regret<sub>T</sub> ≤ √(KT) = √(10 · 1,000) = 100</li><li>Multiplicative weights: η = √(ln K / T) = √(ln 10 / 1,000) = "+ETA4.toFixed(4)+"</li><li>Regret<sub>T</sub> ≤ 2√(T ln K) = "+(2*Math.sqrt(T4*Math.log(K4))).toFixed(1)+"</li>"
+      :"<li>Follow the Leader: no stepsize; the adversary jams its arm every day</li>";
+    $("b-plot").setAttribute("aria-label",good?"Regret against T up to 1,000: Follow the Leader reaches 900; regret matching "+RM4[T4].toFixed(1)+" and multiplicative weights "+MW4[T4].toFixed(1)+", both under their bounds of about 100.":"Regret against T up to 1,000: Follow the Leader's regret grows to 900, off the chart.");
+    players.b.load({n:FR4,auto:auto,label:function(k){return "day "+commas(k*PER4)+" of "+commas(T4)},delay:function(){return 160},
+      render:function(k){var svg=$("b-plot");svg.replaceChildren();var t=k*PER4;
+        var A=regAxes(svg,60,630,20,222,T4,120,[0,250,500,750,1000],[0,25,50,75,100],"day T","regret"),sx=A[0],sy=A[1];
+        var Bp=[],Bm=[];for(var u=0;u<=T4;u+=25){Bp.push([sx(u),sy(Math.sqrt(K4*u))]);Bm.push([sx(u),sy(2*Math.sqrt(u*Math.log(K4)))])}
+        var dB="";Bp.forEach(function(q,i){dB+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:dB,fill:"none",stroke:"#8a9694","stroke-width":1.4,"stroke-dasharray":"2 3"},svg);
+        var dM="";Bm.forEach(function(q,i){dM+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:dM,fill:"none",stroke:"#8a9694","stroke-width":1.4,"stroke-dasharray":"6 3"},svg);
+        
+        var P=[];for(var v=0;v<=t;v+=5){if(F4[v]>120)break;P.push([sx(v),sy(F4[v])])}polyline(svg,P,"r-gd");if(t>0&&F4[t]>120)txt("FTL: "+commas(F4[t])+" ↑",sx(Math.min(t,T4))-4,sy(116),"lbl note r-gd",svg,"end");else ring(svg,[sx(t),sy(F4[t])],"r-gd");
+        if(good){var Q=[],M=[];for(var z=0;z<=t;z+=5){Q.push([sx(z),sy(RM4[z])]);M.push([sx(z),sy(MW4[z])])}polyline(svg,Q,"r-new");ring(svg,Q[Q.length-1],"r-new");polyline(svg,M,"r-alt");ring(svg,M[M.length-1],"r-alt")}
+        $("b-now").innerHTML="T = "+commas(t)+": FTL <span class='bad'>"+commas(F4[t])+"</span>"+(good?", RM <b>"+RM4[t].toFixed(2)+"</b>, MWU <b>"+MW4[t].toFixed(2)+"</b>; bounds "+Math.sqrt(K4*t).toFixed(1)+" and "+(2*Math.sqrt(t*Math.log(K4))).toFixed(1):"");
+        var rows=[{cls:"r-gd",name:"Follow the Leader",cells:["best performing action so far",commas(F4[t]),"none"]}];
+        if(good){rows.push({cls:"r-new",name:"regret matching",cells:["x ∝ [r]⁺; no learning rate",RM4[t].toFixed(2),"√(KT) = "+Math.sqrt(K4*t).toFixed(1)]});
+          rows.push({cls:"r-alt",name:"multiplicative weights",cells:["x ∝ exp(−ηL), η = "+ETA4.toFixed(4),MW4[t].toFixed(2),"2√(T ln K) = "+(2*Math.sqrt(t*Math.log(K4))).toFixed(1)]})}
+        /*legend*/legend(svg,good?[["Follow the Leader","r-gd"],["regret matching","r-new"],["multiplicative weights","r-alt"],["bound √(KT)","#8a9694","2 3"],["bound 2√(T ln K)","#8a9694","6 3"]]:[["Follow the Leader","r-gd"]],-1,98);board("b",[{h:"learner"},{h:"rule"},{h:"regret",num:1},{h:"bound",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("b-verdict","fixed","Same losses: regret matching "+RM4[T4].toFixed(2)+", multiplicative weights "+MW4[T4].toFixed(2)+" after 1,000 days. Both bounds grow like √T: about 100 here, for K = 10.")}
+        else verdict("b-verdict","problem","Follow the Leader: jammed every day, so regret 900 = T(1 − 1/K) after 1,000 days. Linear in T.")}});
+  }
+  $("b-go").addEventListener("click",function(){bDraw(true,true)});$("b-again").addEventListener("click",function(){bDraw(false,true);$("b-go").focus()});
+
+
+  /* 0 · Overview: the unit's main method on a simple example; chart grows with the run, table shows every step */
+  function overviewData(){var eta=0.5,JH=[1,0,1,1,0,1,1,0,1,0],L=[0,0],my=0,P=[],rows=[];
+    for(var t=0;t<=10;t++){var w=[Math.exp(-eta*L[0]),Math.exp(-eta*L[1])],x=[w[0]/(w[0]+w[1]),w[1]/(w[0]+w[1])];P.push(x[1]);if(t===10)break;
+      var l=[JH[t],1-JH[t]],e=l[0]*x[0]+l[1]*x[1];my+=e;L[0]+=l[0];L[1]+=l[1];
+      rows.push([t+1,"("+l[0]+", "+l[1]+")",x[0].toFixed(3)+", "+x[1].toFixed(3),e.toFixed(3),my.toFixed(3),L[0]+", "+L[1],(my-Math.min(L[0],L[1])).toFixed(3)])}
+    return {n:10,xlab:"day",y:[0,1],yt:[0,0.5,1],ylab:"x(L): weight on bridge L",series:[{name:"x(L) =",color:"#1f6b5c",vals:P,fmt:function(v){return v.toFixed(3)}}],
+      head:["day t","jams ℓ<sub>t</sub> (H, L)","x<sub>t</sub> (H, L)","your loss ⟨ℓ<sub>t</sub>, x<sub>t</sub>⟩","your total","jams so far (H, L)","regret"],rows:rows,
+      aria:"Weight on bridge L over 10 days of multiplicative weights: it rises from 0.5 as bridge H collects more jams"}}
+  function overviewRun(){
+    var c=overviewData(),h="<tr>"+c.head.map(function(x){return "<th>"+x+"</th>"}).join("")+"</tr>";
+    c.rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});$("ov-log").innerHTML=h;
+    $("ov-plot").setAttribute("aria-label",c.aria);
+    players.ov.load({n:c.n,auto:false,label:function(k){return c.xlab+" "+k+" of "+c.n},delay:function(){return c.delay||500},finish:function(){},
+      render:function(k){var svg=$("ov-plot");svg.replaceChildren();var W=640,H=240,pl=56,pr=150,pt=16,pb=30;
+        var sx=function(t){return pl+t/c.n*(W-pl-pr)},sy=function(v){return pt+(c.y[1]-v)/(c.y[1]-c.y[0])*(H-pt-pb)};
+        c.yt.forEach(function(v){el("line",{x1:pl,y1:sy(v),x2:W-pr,y2:sy(v),stroke:"#dfe5e3"},svg);txt(String(v).replace("-","−"),pl-6,sy(v)+4,"",svg,"end")});
+        [0,Math.round(c.n/2),c.n].forEach(function(t){txt(String(t),sx(t),H-12,"",svg)});txt(c.xlab,W-pr+18,H-12,"",svg,"start");
+        txt(c.ylab,pl,pt-4,"",svg,"start");
+        c.series.forEach(function(se,j){var d="";for(var t=0;t<=k;t++){d+=(t?"L":"M")+sx(t).toFixed(1)+" "+sy(se.vals[t]).toFixed(1)}
+          el("path",{d:d,fill:"none",stroke:se.color,"stroke-width":2.4,"stroke-dasharray":se.dash||""},svg);
+          for(var u=0;u<=k;u++)el("circle",{cx:sx(u),cy:sy(se.vals[u]),r:u===k?4.5:2.4,fill:se.color},svg);
+          var ty=sy(se.vals[k])+4+(se.dy||0);var lb=txt(se.name+" "+se.fmt(se.vals[k]),sx(k)+8,ty,"",svg,"start");lb.setAttribute("fill",se.color);lb.setAttribute("font-weight","700")})}});
+  }
+
+  /* navigation: a step's run plays the first time its tab opens; leaving a tab pauses it */
+  var tabs=Array.from(document.querySelectorAll(".step")),panels=Array.from(document.querySelectorAll(".stage"));
+  var nextNames=['Leader','Regret', 'Weights', 'Rate', ''];
+  function show(i,focus){var old=order[cur];if(old!==order[i])players[old].pause();cur=i;
+    tabs.forEach(function(t,n){t.setAttribute("aria-selected",String(n===i));t.tabIndex=n===i?0:-1});panels.forEach(function(p,n){p.hidden=n!==i});
+    $("prev").disabled=i===0;$("next").disabled=i===panels.length-1;$("next-label").textContent=nextNames[i]?"Next: "+nextNames[i]+" ":"";$("pcount").textContent=(i+1)+" of "+panels.length;
+    var pl=players[order[i]];if(!pl.played&&!pl.ended)pl.play();
+    if(focus)panels[i].querySelector("h2").focus()}
+  tabs.forEach(function(t,i){t.addEventListener("click",function(){show(i,false)});t.addEventListener("keydown",function(e){var j=null;if(e.key==="ArrowRight")j=(i+1)%tabs.length;if(e.key==="ArrowLeft")j=(i+tabs.length-1)%tabs.length;if(e.key==="Home")j=0;if(e.key==="End")j=tabs.length-1;if(j!==null){e.preventDefault();show(j,false);tabs[j].focus()}})});
+  $("prev").addEventListener("click",function(){show(cur-1,true)});$("next").addEventListener("click",function(){show(cur+1,true)});
+  leadDraw(false,false);regDraw(false,false);wDraw(false,false);bDraw(false,false);overviewRun();show(0,false);
+})();
+</script>
+</body>
+</html>

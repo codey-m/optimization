@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What if you see only the arm you pulled?</title>
+<!--
+  6.7205.2x Module 2, Unit 2 summary (lectures 2.3–2.4). TA draft, 2026-12-17. Code base: m1-u2.html (same engine).
+  Source: Costis's deck Lecture_05-08 - Online Learning.pptx (workflow xlsx -5, rows 2.3–2.4): Lecture 7 = slides 34–71
+  (hidden 41–42, 47–53, 58, 63–64, 69), Lecture 8 = slides 72–84 shown (73 and 85–101 hidden). 2.4 is cut from the 2.3
+  recording at 1:16:12 (editor notes). Equations read from the slide images, 2026-12-17. Logs are natural (ln).
+    1 Estimate   slides 40 ("you ONLY observe your realized loss ... and NOT the whole l_t"), 43 (propensity weighting
+                 estimator, unbiasedness)
+    2 EXP3       slides 44 ("Exponential weights for Exploration and Exploitation"), 45 (pseudo-regret ≤ T eta K/2 + log K/eta;
+                 eta = sqrt(2 log K/(TK)) gives sqrt(2TK log K); lower bound sqrt(TK)/20)
+    3 Regularize slides 57 (FTL, stability), 61–62 ("Change the world!" FTRL), 65 (regret ≤ (max R − min R)/eta + lambda^2 eta T;
+                 eta = sqrt((max R − min R)/(lambda^2 T)) gives 2 lambda sqrt(T (max R − min R))), 71 (Euclidean: B L sqrt(2T),
+                 lazy online projected gradient descent), 70 (entropy: same as MWU)
+    4 Minimax    slides 75, 78 (campaign game: l(x, y) = −3xy + x(1 − y) + 2(1 − x)y − (1 − x)(1 − y); x* = 3/7, y* = 2/7,
+                 v* = −1/7), 80–84 (both players run FTRL with (1/2)||.||^2; averages are an approximate equilibrium with
+                 approximation lambda (max||x|| + max||y||) sqrt(2/T))
+  Illustrative (not from the slides): step 1's arms (losses 0.2, 0.5, 0.9; x = (0.6, 0.3, 0.1)) and the "keep only what you
+  saw" estimate; step 2's arms (K = 10, Bernoulli losses with mean 0.6, one arm 0.4; T = 3,000; uniform play as the
+  baseline); step 3's losses (l_t(x) = g_t x on [−1, 1], g = 0.5, then −1, +1, −1, ...; the standard FTL example);
+  step 4's run (T = 2,000 from x = y = 0; lambda = 5 is the largest |gradient| on [0, 1]).
+  Previews: m2_ps2_p1 (steps 1–2), m2_ps2_p2 (step 3: which regularizer gives the tighter guarantee), m2_ps2_p3 (step 4:
+  checking an equilibrium certificate).
+-->
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{--ink:#1d292b;--muted:#5a676a;--line:#cfd7d5;--paper:#f7f8f5;--a:#a31f34;--grey:#7b8785;--bad:#7d2a33;--curve:#3d4a4d;
+        --grad:#8e3b74;--grad-w:#f6eaf2;--geo:#267153;--geo-w:#e8f3ec;--samp:#684a8f;--samp-w:#f0ebf7;
+        --curv:#9a5b00;--curv-w:#fff2d9;--mom:#006b68;--mom-w:#e4f3f1;--adapt:#245a7a;--adapt-w:#e4eef5}
+  body{margin:0;padding:18px 16px 26px;background:var(--paper);color:var(--ink);font:16px/1.45 Arial,Helvetica,sans-serif}
+  main{max-width:840px;margin:auto}
+  button{font:inherit;cursor:pointer}button:disabled{cursor:default;opacity:.45}
+  button:focus-visible,h2:focus-visible{outline:3px solid #176ca5;outline-offset:3px}
+  [hidden]{display:none!important}
+  [data-tone="grad"]{--tone:var(--grad);--wash:var(--grad-w)}[data-tone="geo"]{--tone:var(--geo);--wash:var(--geo-w)}
+  [data-tone="samp"]{--tone:var(--samp);--wash:var(--samp-w)}[data-tone="curv"]{--tone:var(--curv);--wash:var(--curv-w)}
+  [data-tone="mom"]{--tone:var(--mom);--wash:var(--mom-w)}[data-tone="adapt"]{--tone:var(--adapt);--wash:var(--adapt-w)}
+  .eyebrow{margin:0 0 3px;color:var(--a);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+  h1{margin:0 0 14px;font:500 clamp(28px,5vw,38px)/1.1 Georgia,"Times New Roman",serif}
+  .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .step{display:grid;justify-items:center;gap:1px;padding:7px 4px;border:1px solid var(--line);border-top:4px solid var(--tone);border-radius:4px;background:#fff;color:#4a5659;font-size:14px}
+  .step b{font:700 12px "Courier New",monospace;color:var(--tone)}
+  .step[aria-selected="true"]{background:var(--wash);border-color:var(--tone);color:var(--ink);font-weight:700}
+  .stage{position:relative;padding:20px 20px 18px;border:1px solid var(--line);border-top:5px solid var(--tone);border-radius:8px;background:#fff}
+  .kicker{margin:0 0 2px;color:var(--tone);font:700 13px "Courier New",monospace;text-transform:uppercase}
+  h2{margin:0 0 14px;font:500 clamp(22px,4.2vw,29px)/1.22 Georgia,"Times New Roman",serif}
+  h2 .m,.m{font-family:"Courier New",monospace;font-size:.92em}
+
+  .plot{display:block;width:100%;height:auto;max-width:640px;margin:0 auto}
+  .plot text{font:12px Arial,sans-serif;fill:var(--muted)}
+  .plot .axis{stroke:#b9c2c0;stroke-width:1}
+  .plot .path{fill:none;stroke-width:1.8}
+  .plot .path.thin{stroke-width:1}
+  .plot .path.bad{stroke:var(--bad)}.plot .path.good{stroke:var(--tone)}
+  .plot .pt{stroke:#fff;stroke-width:1}
+  .plot .pt.bad{fill:var(--bad)}.plot .pt.good{fill:var(--tone)}
+  .plot .ring{fill:none;stroke:#d5dcda;stroke-width:1}
+  .plot .lbl{font-weight:700}
+  .plot .note{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}.plot .lbl.bad{fill:var(--bad)}.plot .lbl.good{fill:var(--tone)}
+  .plot .star{fill:var(--ink)}
+  .plot .grid{stroke:#eef1f0;stroke-width:1}
+  .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+  .pair figure{margin:0}.pair figcaption{font-size:13px;color:var(--muted);text-align:center}
+  table.iter{margin-top:14px}table.iter th.r-gd,table.iter th.r-new,table.iter th.r-alt,table.iter th.r-rms{text-align:center;border-bottom:2px solid currentColor}
+  table.log{margin:8px auto 0;border-collapse:collapse;font:14px "Courier New",monospace}
+  table.log th,table.log td{padding:3px 12px;border-bottom:1px solid var(--line);text-align:right}
+  table.log th{font:700 12px Arial,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  table.log td.b{color:var(--tone);font-weight:700}
+  table.log td.neg{color:var(--bad);font-weight:700}
+  .tablewrap{overflow-x:auto}
+
+  /* races: player, scoreboard, racer colours */
+  .player{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;margin:6px 0 0}
+  .player button{min-height:40px;min-width:44px;padding:6px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+  .player button[data-act="play"]{min-width:86px;border-color:var(--tone);color:var(--tone);font-weight:700}
+  .player .pk{min-width:12em;color:var(--muted);font:14px "Courier New",monospace;text-align:center}
+  table.board{width:100%;margin:10px 0 0;border-collapse:collapse;font:14px/1.35 "Courier New",monospace}
+  table.board th{padding:4px 8px;border-bottom:2px solid var(--line);color:var(--muted);font:700 12px Arial,sans-serif;text-align:left}
+  table.board td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.board td.num{text-align:right;white-space:nowrap;font-weight:700}
+  table.board th.num{text-align:right}
+  table.board .who{font:700 14px Arial,sans-serif;white-space:nowrap}
+  table.board .rule{color:var(--muted);font-size:13px}
+  .sw{display:inline-block;width:18px;height:0;margin:0 6px 3px 0;border-top:3px solid;vertical-align:middle}
+  .r-gd{color:var(--bad)}.r-new{color:var(--tone)}.r-alt{color:#24333a}
+  .r-rms{color:#6a3d8f}
+  .sw.r-alt{border-top-style:dashed}.sw.r-rms{border-top-style:dotted}
+  .plot .rp.r-rms{stroke:#6a3d8f;stroke-dasharray:2 3}.plot .rd.r-rms{fill:#6a3d8f}.plot .rc.r-rms{stroke:#6a3d8f}.plot .lbl.r-rms{fill:#6a3d8f}
+  .plot .leg{fill:#fff;fill-opacity:.92;stroke:#cfd7d5}
+  .plot .rp{fill:none;stroke-width:1.8}.plot .rp.r-gd{stroke:var(--bad)}.plot .rp.r-new{stroke:var(--tone)}.plot .rp.r-alt{stroke:#24333a;stroke-dasharray:5 3}
+  .plot .rd{stroke:#fff;stroke-width:1}.plot .rd.r-gd{fill:var(--bad)}.plot .rd.r-new{fill:var(--tone)}.plot .rd.r-alt{fill:#24333a}
+  .plot .rc{fill:none;stroke-width:2}.plot .rc.r-gd{stroke:var(--bad)}.plot .rc.r-new{stroke:var(--tone)}.plot .rc.r-alt{stroke:#24333a}
+  .plot .fn{fill:none;stroke:var(--curve);stroke-width:2}
+  .plot .tri{fill:#f3f6f5;stroke:var(--curve);stroke-width:1.5}
+  .plot .lbl.r-gd{fill:var(--bad)}.plot .lbl.r-new{fill:var(--tone)}.plot .lbl.r-alt{fill:#24333a}
+  details.src{margin:8px 0 0;font-size:14px;color:var(--muted)}details.src summary{cursor:pointer;min-height:32px}
+
+  .verdict{margin:16px 0 6px;font:21px/1.32 Georgia,"Times New Roman",serif}
+  .verdict.problem{color:var(--bad)}.verdict.fixed{color:var(--tone)}
+  .changed{margin:4px 0 14px;padding:12px 14px;border-left:5px solid var(--tone);background:var(--wash);font:18px/1.42 Georgia,"Times New Roman",serif}
+  .changed b{display:block;margin-bottom:2px;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .act{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .go{display:inline-grid;justify-items:start;gap:1px;min-height:52px;padding:8px 18px;border:2px solid var(--tone);border-radius:7px;background:var(--tone);color:#fff;font-size:17px;font-weight:700}
+  .go small{font-size:12px;font-weight:400;opacity:.85}
+  .again{min-height:44px;padding:8px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+
+  .pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+  .pager button{min-height:46px;padding:8px 14px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:15px}
+  .pcount{color:#5b686b;font:13px "Courier New",monospace}
+
+  .calc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 18px;margin:10px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--tone);border-radius:4px;background:#fbfcfb;font:14px/1.5 "Courier New",monospace}
+  .calc h3{grid-column:1/-1;margin:0;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .calc ol{margin:0;padding:0 0 0 1.4em}.calc li{margin:0}
+  .calc .now{align-self:start;padding:6px 10px;border-radius:4px;background:var(--wash);color:var(--ink)}
+  .calc .now b{color:var(--tone)}.calc .now .bad{color:var(--bad);font-weight:700}
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+  @media(max-width:640px){
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+    body{padding:12px 8px 22px}.stage{padding:15px 11px}
+    .verdict{font-size:18px}.changed{font-size:16px}
+    .steps{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .step{font-size:12px}.wide{display:none}
+    .pair{grid-template-columns:minmax(0,1fr)}
+    .plot text{font-size:17px}
+    table.log{font-size:12px}table.log th,table.log td{padding:3px 6px}
+    table.board tr:first-child{display:none}table.board tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;padding:6px 0;border-bottom:1px solid var(--line)}table.board td{border:0;padding:1px 0}table.board td.who{flex:1 0 100%;font-size:13px}table.board td.rule{flex:1 0 100%;font-size:12px}table.board td.num{font-size:13px}table.board td.num::before{content:attr(data-l) " ";color:var(--muted);font-weight:400}
+  }
+  @media(max-width:430px){.step{font-size:11px;padding:6px 2px}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+  .closing{margin:16px 2px 4px;color:var(--muted);font:italic 17px/1.45 Georgia,serif}
+
+  .explain{margin:-4px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .explain p{margin:0}.explain p+p{margin-top:8px}
+  .explain b{color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;margin-right:6px}
+  .calc .why .why-list{margin:6px 0 0;padding-left:22px}.calc .why .why-list li{margin:3px 0}
+  .calc .why{grid-column:1/-1;margin:2px 0 8px;font:17px/1.45 Georgia,"Times New Roman",serif;color:var(--ink,#1d292b)}
+  .calc ol:empty{display:none}.calc .tablewrap,.calc .tablewrap+*{grid-column:1/-1}.calc .tablewrap{margin-top:6px}
+  .act{margin-top:14px}
+  [data-tone="intro"]{--tone:#3b4a4c;--wash:#eef1f0}
+  .summary{margin:-4px 0 16px;font:italic 21px/1.4 Georgia,"Times New Roman",serif}
+  .defs{margin:0 0 16px;padding:0;list-style:none;display:grid;gap:8px}
+  .defs li{padding:9px 14px;border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:4px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .defs li b{display:block;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .defs .src{color:var(--muted);font:12px Arial,sans-serif}
+  table.olog{margin:8px auto 0;border-collapse:collapse;font:13px "Courier New",monospace}
+  table.olog th,table.olog td{padding:2px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  table.olog th{font:700 11px Arial,sans-serif;color:var(--muted)}
+  @media(max-width:640px){.explain,.calc .why,.defs li{font-size:16px}.summary{font-size:18px}}
+  @media(max-width:560px){.steps{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Unit 2 synthesis</p>
+  <h1>What if you see only the arm you pulled?</h1>
+  <nav class="steps" role="tablist" aria-label="Overview and steps">
+    <button class="step" role="tab" id="tab-o" aria-controls="stage-o" data-tone="intro"><b>0</b>Overview</button>
+    <button class="step" role="tab" id="tab-1" aria-controls="stage-1" data-tone="grad"><b>1</b>Estimate</button>
+    <button class="step" role="tab" id="tab-2" aria-controls="stage-2" data-tone="geo"><b>2</b>EXP3</button>
+    <button class="step" role="tab" id="tab-3" aria-controls="stage-3" data-tone="samp"><b>3</b>Regularize</button>
+    <button class="step" role="tab" id="tab-4" aria-controls="stage-4" data-tone="mom"><b>4</b>Minimax</button>
+  </nav>
+
+  <!-- 0 · Overview: summary, definitions (slide wording), the unit's main method on a simple example (illustrative) -->
+  <section class="stage" id="stage-o" role="tabpanel" aria-labelledby="tab-o" data-tone="intro">
+    <p class="kicker">0 · Overview</p>
+    <h2 tabindex="-1">Summary</h2>
+    <p class="summary">Making repeated decisions when you only see the outcome of the choice you made.</p>
+    <ul class="defs">
+      <li><b>Definition 1: Bandit feedback</b>You only observe your realized loss <span class="m">ℓ<sub>t</sub>(I<sub>t</sub>)</span>, for the arm <span class="m">I<sub>t</sub> ~ x<sub>t</sub></span> you pulled, not the losses of the other arms. <span class="src">(2.3)</span></li>
+      <li><b>Definition 2: Propensity weighting estimator</b><span class="m">ℓ̃<sub>t</sub>(i) = ℓ<sub>t</sub>(I<sub>t</sub>)/x<sub>t</sub>(I<sub>t</sub>)</span> if <span class="m">i = I<sub>t</sub></span>, else 0. <span class="src">(slide 43)</span></li>
+      <li><b>Definition 3: Unbiased estimator</b><span class="m">E[ℓ̃<sub>t</sub>(i)] = ℓ<sub>t</sub>(i)</span>: on average, the estimate equals the true loss. <span class="src">(slide 43)</span></li>
+      <li><b>Definition 4: Exploration and exploitation</b>Pull arms to learn their losses (explore), or pull the arm that looks best (exploit). <span class="src">(2.3)</span></li>
+      <li><b>Definition 5: Exponential weights for exploration and exploitation (EXP3)</b>Sample <span class="m">I<sub>t</sub> ~ x<sub>t</sub></span>, observe <span class="m">ℓ<sub>t</sub>(I<sub>t</sub>)</span>, estimate <span class="m">ℓ̃<sub>t</sub></span> by propensity weighting, update <span class="m">x<sub>t+1</sub>(i) ∝ x<sub>t</sub>(i) exp(−η ℓ̃<sub>t</sub>(i))</span>. <span class="src">(slide 44)</span></li>
+      <li><b>Definition 6: Pseudo-regret</b>Expected loss of the learner minus the expected loss of the best arm. <span class="src">(slide 44)</span></li>
+      <li><b>Definition 7: Follow the Regularized Leader (FTRL)</b>Choose <span class="m">x<sub>t</sub></span> to minimize regularized hindsight loss so far, <span class="m">Σ<sub>τ</sub> ℓ<sub>τ</sub>(x) + R(x)/η</span>. <span class="src">(2.3–2.4)</span></li>
+      <li><b>Definition 8: Minimax theorem</b>In a zero-sum game, <span class="m">min<sub>x</sub> max<sub>y</sub> ℓ(x, y) = max<sub>y</sub> min<sub>x</sub> ℓ(x, y)</span> [von Neumann '28]; proved with no-regret learning. <span class="src">(2.4)</span></li>
+    </ul>
+    <h2 tabindex="-1" style="font-size:22px">EXP3 on two arms with mean losses 0.3 and 0.7, <span class="m">η = 0.3</span>, for 16 rounds (illustrative, one seeded run).</h2>
+    <svg class="plot" id="ov-plot" viewBox="0 0 640 240" role="img"></svg>
+    <div class="player" id="ov-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="tablewrap"><table class="olog" id="ov-log" aria-label="Every step of the run"></table></div>
+  </section>
+
+  <section class="stage" id="stage-1" role="tabpanel" aria-labelledby="tab-1" data-tone="grad" hidden>
+    <p class="kicker">1 · Estimate</p>
+    <h2 tabindex="-1">Bandit feedback: three arms, losses <span class="m">(0.2, 0.5, 0.9)</span>, played with <span class="m">x = (0.6, 0.3, 0.1)</span>. You only observe your realized loss.</h2>
+    <div class="explain"><p><b>The idea</b>Bandit feedback: you only observe your realized loss <span class="m">ℓ<sub>t</sub>(I<sub>t</sub>)</span>, for the arm <span class="m">I<sub>t</sub></span> you pulled. To run a learner on all arms you need an estimate <span class="m">ℓ̃<sub>t</sub></span> of the whole loss vector.</p><p><b>The example</b>Three arms with losses <span class="m">(0.2, 0.5, 0.9)</span>, pulled with probabilities <span class="m">x = (0.6, 0.3, 0.1)</span>, for 1,000 days (illustrative).</p></div>
+    <svg class="plot" id="e-plot" viewBox="0 0 640 250" role="img"></svg>
+    <div class="player" id="e-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="e-calc"><h3 id="e-calh">The issue</h3><p class="why" id="e-why">Keeping only what you saw (the observed loss for the pulled arm, 0 for the others) averages to <span class="m">x(i)ℓ(i) = (0.12, 0.15, 0.09)</span>, not <span class="m">ℓ(i)</span>. Arm 3 looks best, but it is the worst.</p><ol id="e-rule"></ol><div class="tablewrap"><table class="board" id="e-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="e-go">Propensity weighting<small>divide by the probability of the arm</small></button><button type="button" class="again" id="e-again" hidden>Keep only what you saw</button></div>
+  </section>
+
+  <section class="stage" id="stage-2" role="tabpanel" aria-labelledby="tab-2" data-tone="geo" hidden>
+    <p class="kicker">2 · EXP3</p>
+    <h2 tabindex="-1">Ten arms, bandit feedback, <span class="m">T = 3,000</span> days. One arm has mean loss 0.4; the rest 0.6.</h2>
+    <div class="explain"><p><b>The idea</b>With unbiased loss estimates, a full-information learner can run on them. The trade-off is exploration against exploitation: pull every arm to learn its loss, or pull the arm that looks best.</p><p><b>The example</b>Ten arms, <span class="m">T = 3,000</span> days; one arm has mean loss 0.4, the rest 0.6 (illustrative).</p></div>
+    <svg class="plot" id="x-plot" viewBox="0 0 640 250" role="img"></svg>
+    <div class="player" id="x-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="x-calc"><h3 id="x-calh">The issue</h3><p class="why" id="x-why">Exploring only, uniformly, never uses what it learns: 0.18 extra loss every day, pseudo-regret 540 after 3,000 days. Linear in <span class="m">T</span>.</p><ol id="x-rule"></ol><p class="now" id="x-now" hidden></p><div class="tablewrap"><table class="board" id="x-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="x-go">EXP3<small>multiplicative weights on the estimates</small></button><button type="button" class="again" id="x-again" hidden>Explore only</button></div>
+  </section>
+
+  <section class="stage" id="stage-3" role="tabpanel" aria-labelledby="tab-3" data-tone="samp" hidden>
+    <p class="kicker">3 · Regularize</p>
+    <h2 tabindex="-1">Full information again. <span class="m">x ∈ [−1, 1]</span>, linear losses <span class="m">ℓ<sub>t</sub>(x) = g<sub>t</sub>x</span> with <span class="m">g = 0.5, −1, +1, −1, …</span> Follow the Leader.</h2>
+    <div class="explain"><p><b>The idea</b>Back to full information. Follow the Leader works when the world is stable, but when the leader keeps changing its regret is linear.</p><p><b>The example</b><span class="m">x ∈ [−1, 1]</span>, linear losses <span class="m">ℓ<sub>t</sub>(x) = g<sub>t</sub>x</span> with <span class="m">g = 0.5, −1, +1, −1, …</span> for 100 rounds (illustrative).</p></div>
+    <svg class="plot" id="f-plot" viewBox="0 0 640 258" role="img"></svg>
+    <div class="player" id="f-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="f-calc"><h3 id="f-calh">The issue</h3><p class="why" id="f-why">The cumulative loss flips sign every round, so the leader flips between <span class="m">−1</span> and <span class="m">+1</span>, and each round's loss is 1. Regret 99.5 after 100 rounds: unstable leader, linear regret.</p><ol id="f-rule"></ol><p class="now" id="f-now" hidden></p><div class="tablewrap"><table class="board" id="f-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="f-go">Follow the Regularized Leader<small>R(x) = ½x²</small></button><button type="button" class="again" id="f-again" hidden>Follow the Leader again</button></div>
+  </section>
+
+  <section class="stage" id="stage-4" role="tabpanel" aria-labelledby="tab-4" data-tone="mom" hidden>
+    <p class="kicker">4 · Minimax</p>
+    <h2 tabindex="-1">Campaign game from Lecture 1: two candidates decide where to focus their campaigns. Both learn by FTRL for <span class="m">T = 2,000</span> rounds.</h2>
+    <div class="explain"><p><b>The idea</b>A zero-sum game: player <span class="m">x</span> minimizes <span class="m">ℓ(x, y)</span>, player <span class="m">y</span> maximizes it. At an equilibrium neither player gains by deviating; the gap <span class="m">max<sub>y</sub> ℓ(x, y) − min<sub>x</sub> ℓ(x, y)</span> is 0.</p><p><b>The example</b>Two candidates are competing for the presidency. Each has two topics appealing to their base, and wants to decide where to focus their campaign (slide 78). Candidate A can focus on the economy, on society, or on some mixture of the two. Candidate B can focus on morality, on tax cuts, or on some mixture of the two. The table shows how many million voters A gains for each combination of topics, and B gains whatever A loses:<table class='olog' style='margin:8px 0'><tr><th></th><th>B focuses on morality</th><th>B focuses on tax cuts</th></tr><tr><th>A focuses on the economy</th><td>+3</td><td>−1</td></tr><tr><th>A focuses on society</th><td>−2</td><td>+1</td></tr></table>No topic is always best. If B focuses on morality, A does best with the economy; if B focuses on tax cuts, A does best with society. So both candidates mix. Write <span class="m">x</span> for the share of A's campaign on the economy and <span class="m">y</span> for the share of B's campaign on morality. A's expected loss is then <span class="m">ℓ(x, y) = −3xy + x(1 − y) + 2(1 − x)y − (1 − x)(1 − y)</span>.</p></div>
+    <svg class="plot" id="z-plot" viewBox="0 0 640 270" role="img"></svg>
+    <div class="player" id="z-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="z-calc"><h3 id="z-calh">The issue</h3><p class="why" id="z-why">The last strategies keep circling: at round 2,000 they are <span class="m">(0.71, 0.90)</span>, and a player could still gain 3.01.</p><ol id="z-rule"></ol><p class="now" id="z-now" hidden></p><div class="tablewrap"><table class="board" id="z-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="z-go">Average the strategies<small>x̄ = (1/T) Σ x<sub>t</sub></small></button><button type="button" class="again" id="z-again" hidden>Last strategies again</button></div>
+  </section>
+
+  <p class="closing">Units 1 and 2: the same learners work without full information once the losses are estimated, and FTRL explains all of them.</p>
+  <div class="pager"><button type="button" id="prev">←<span class="wide"> Previous</span></button><span class="pcount" id="pcount">1 of 5</span><button type="button" id="next"><span class="wide" id="next-label">Next: Estimate </span>→</button></div>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id)};
+  var NS="http://www.w3.org/2000/svg";
+  var REDUCED=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+  function txt(s,x,y,cls,parent,anchor){var t=el("text",{x:x,y:y,"text-anchor":anchor||"middle"},parent);if(cls)t.setAttribute("class",cls);t.textContent=s;return t}
+  function fmt(v,d){return (v<0?"−":"")+Math.abs(v).toFixed(d)}
+  function sup(e){return String(e).replace("-","⁻").replace(/[0-9]/g,function(d){return "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]})}
+  function sci(v){var a=Math.abs(v);if(a===0)return "0";if(a>=0.01&&a<1e4)return (v<0?"−":"")+a.toFixed(a>=100?0:a>=1?2:3);var e=Math.floor(Math.log10(a)),m=a/Math.pow(10,e);return (v<0?"−":"")+m.toFixed(1)+"×10"+sup(e)}
+  function commas(n){return n.toLocaleString("en-US")}
+  function verdict(){}  /* no end-of-run line (user, 2026-12-18) */
+  function clearVerdict(){}
+  var TEXT={"e": ["Keeping only what you saw (the observed loss for the pulled arm, 0 for the others) averages to <span class=\"m\">x(i)ℓ(i) = (0.12, 0.15, 0.09)</span>, not <span class=\"m\">ℓ(i)</span>. Arm 3 looks best, but it is the worst.", "Propensity weighting estimator: <span class=\"m\">ℓ̃<sub>t</sub>(i) = ℓ<sub>t</sub>(I<sub>t</sub>)/x<sub>t</sub>(I<sub>t</sub>)</span> if <span class=\"m\">i = I<sub>t</sub></span>, else 0. Unbiasedness: <span class=\"m\">E[ℓ̃<sub>t</sub>(i)] = 0 · Pr[I<sub>t</sub> ≠ i] + (ℓ<sub>t</sub>(i)/x<sub>t</sub>(i)) · Pr[I<sub>t</sub> = i] = ℓ<sub>t</sub>(i)</span>. Rarely pulled arms get large estimates: the estimate varies more. A single day's estimate is 0 for every arm you didn't pull and large for the one you did; only the sum over days is accurate, and that sum is what EXP3 uses."], "x": ["Exploring only, uniformly, never uses what it learns: 0.18 extra loss every day, pseudo-regret 540 after 3,000 days. Linear in <span class=\"m\">T</span>.", "EXP3: Exponential weights for Exploration and Exploitation. Sample <span class=\"m\">I<sub>t</sub> ~ x<sub>t</sub></span>, observe <span class=\"m\">ℓ<sub>t</sub>(I<sub>t</sub>)</span>, estimate <span class=\"m\">ℓ̃<sub>t</sub></span> by propensity weighting, update <span class=\"m\">x<sub>t+1</sub>(i) ∝ x<sub>t</sub>(i) exp(−η ℓ̃<sub>t</sub>(i))</span>. Choosing <span class=\"m\">η = √(2 ln K/(TK))</span> gives pseudo-regret ≤ <span class=\"m\">√(2TK ln K)</span>. Lower bound: the pseudo-regret of any algorithm is ≥ <span class=\"m\">√(TK)/20</span>."], "f": ["The cumulative loss flips sign every round, so the leader flips between <span class=\"m\">−1</span> and <span class=\"m\">+1</span>, and each round's loss is 1. Regret 99.5 after 100 rounds: unstable leader, linear regret.", "Cannot guarantee that the world will look like the stable scenario, so what to do? Change the world! Follow-the-Regularized-Leader: choose <span class=\"m\">x<sub>t</sub></span> to minimize regularized hindsight loss so far, <span class=\"m\">Σ ℓ<sub>τ</sub>(x) + R(x)/η</span>. With <span class=\"m\">R = ½‖x‖²</span> it is lazy online projected gradient descent. With negative entropy on the simplex it is multiplicative weights. It turns out regularization is all we need!"], "z": ["The last strategies keep circling: at round 2,000 they are <span class=\"m\">(0.71, 0.90)</span>, and a player could still gain 3.01.", "Minimax theorem [von Neumann '28], proved with no-regret learning: if the x-player and the y-player each choose with FTRL, the average strategies <span class=\"m\">(x̄, ȳ) = ((1/T)Σx<sub>t</sub>, (1/T)Σy<sub>t</sub>)</span> comprise an approximate equilibrium of the game, with approximation <span class=\"m\">λ(max‖x‖ + max‖y‖)√(2/T)</span>."]};
+  /* box under each run: "The issue" before the button, "The solution" after it (text shows at once) */
+  function swapButtons(p,good){$(p+"-go").hidden=good;$(p+"-again").hidden=!good;if(TEXT[p]){$(p+"-calh").textContent=good?"The solution":"The issue";$(p+"-why").innerHTML=TEXT[p][good?1:0]}}
+  function dist(v){return Math.hypot(v[0],v[1])}
+
+  /* Player: frames 0..n; render(k); finish() once the last frame shows. label(k) gives the counter text.
+     prefers-reduced-motion: no timer; the finished race is drawn, and Step/Replay walk it by hand. */
+  var LOCK={};  /* boards are written once, from the final frame (user: a table of all values, no per-iterate updates) */
+  function Player(p){
+    var box=$(p+"-player"),bPlay=box.querySelector('[data-act="play"]'),bStep=box.querySelector('[data-act="step"]'),bRe=box.querySelector('[data-act="replay"]'),pk=box.querySelector(".pk");
+    var me={n:0,k:0,timer:null,render:null,finish:null,delay:null,label:null,played:false,ended:false};
+    function lab(){pk.textContent=me.label?me.label(me.k):"iteration "+me.k+" of "+me.n;bPlay.textContent=me.timer?"Pause":"Play";bPlay.setAttribute("aria-pressed",me.timer?"true":"false");bPlay.disabled=me.k>=me.n&&!me.timer;bStep.disabled=me.k>=me.n}
+    function stop(){if(me.timer){clearTimeout(me.timer);me.timer=null}lab()}
+    function go(k){me.k=k;me.render(k);if(k>=me.n&&!me.ended){me.ended=true;stop();me.finish()}lab()}
+    function tick(){if(me.k>=me.n){stop();return}go(me.k+1);if(me.k<me.n)me.timer=setTimeout(tick,me.delay(me.k));else stop()}
+    me.play=function(){if(REDUCED){go(me.n);return}if(me.timer||me.k>=me.n)return;me.played=true;me.timer=setTimeout(tick,me.delay(me.k));lab()};
+    me.pause=stop;
+    me.load=function(o){stop();me.n=o.n;me.render=o.render;me.finish=o.finish;me.delay=o.delay||function(){return 600};me.label=o.label||null;me.ended=false;LOCK[p]=false;try{o.render(o.n)}catch(e){}LOCK[p]=true;
+      if(REDUCED){go(me.n);return}go(0);if(o.auto)me.play()};
+    bPlay.addEventListener("click",function(){if(me.timer)stop();else me.play()});
+    bStep.addEventListener("click",function(){stop();if(me.k<me.n)go(me.k+1)});
+    bRe.addEventListener("click",function(){stop();me.ended=false;go(0);if(!REDUCED)me.play()});
+    return me;
+  }
+  /* scoreboard: one row per racer */
+  /* iterate table: one row per iterate; first column k (or a shared count), then for each method its input and f at the input */
+  /* legend in the plot's top-left corner: items = [[name, cls], ...] */
+  function legend(svg,items,x,y){y=y||8;var w=0;items.forEach(function(it){w=Math.max(w,it[0].length)});var bw=48+w*7.2;x=x===-1?640-bw-8:(x||8);
+    el("rect",{x:x,y:y,width:bw,height:10+items.length*18,rx:4,class:"leg"},svg);
+    items.forEach(function(it,i){var yy=y+14+i*18;var c=it[1]||"",hex=c.charAt(0)==="#";
+      el("line",hex?{x1:x+8,y1:yy,x2:x+34,y2:yy,stroke:c,"stroke-width":2.4,"stroke-dasharray":it[2]||"none"}:{x1:x+8,y1:yy,x2:x+34,y2:yy,class:"rp "+c,style:"stroke-width:2.4"},svg);
+      var t=txt(it[0],x+40,yy+4,"lbl"+(hex?"":" "+c),svg,"start");if(hex)t.setAttribute("fill",c)})}
+  function iters(p,first,groups,rows){
+    var t=$(p+"-iter");if(!t){var w=document.createElement("div");w.className="tablewrap";t=document.createElement("table");t.className="olog iter";t.id=p+"-iter";
+      t.setAttribute("aria-label","Every iterate of the run");w.appendChild(t);var b=$(p+"-board").closest(".tablewrap");b.parentNode.insertBefore(w,b.nextSibling)}
+    var h="<tr><th rowspan='2'>"+first+"</th>"+groups.map(function(g){return "<th colspan='"+g.cols.length+"' class='"+g.cls+"'>"+g.name+"</th>"}).join("")+"</tr><tr>";
+    groups.forEach(function(g){g.cols.forEach(function(c){h+="<th>"+c+"</th>"})});h+="</tr>";
+    rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});t.innerHTML=h}
+  function board(p,cols,rows){
+    var h="<tr>"+cols.map(function(c){return "<th"+(c.num?" class='num'":"")+">"+c.h+"</th>"}).join("")+"</tr>";
+    rows.forEach(function(r){h+="<tr><td class='who "+r.cls+"'><span class='sw "+r.cls+"'></span>"+r.name+"</td>"+r.cells.map(function(c,i){var col=cols[i+1];return "<td class='"+(col.num?"num":"rule")+"' data-l='"+col.h.replace(/<sub>k<\/sub>/g,"ₖ").replace(/<[^>]+>/g,"").replace(/'/g,"")+"'>"+c+"</td>"}).join("")+"</tr>"});
+    if(!LOCK[p])$(p+"-board").innerHTML=h;
+  }
+  function polyline(svg,pts,cls){if(!pts.length)return;var d="";pts.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:d,class:"rp "+cls},svg)}
+  function dots(svg,pts,cls,r){pts.forEach(function(q,i){el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:i===0?4.5:(r||2.6),class:"rd "+cls},svg)})}
+  function ring(svg,q,cls){if(q)el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:7.5,class:"rc "+cls},svg)}
+
+
+  var order=['ov','e', 'x', 'f', 'z'],cur=0,players={};order.forEach(function(k){players[k]=k.charAt(0)==="_"?{play:function(){},pause:function(){},played:true,ended:true}:Player(k)});
+
+  function lcg(s){return function(){s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296}}
+  function axes(svg,x0,x1,y0,y1,XM,YM,xs,ys,xl,yl,yfmt){var sx=function(t){return x0+t/XM*(x1-x0)},sy=function(v){return y1-v/YM*(y1-y0)};
+    ys.forEach(function(v){el("line",{x1:x0,y1:sy(v),x2:x1,y2:sy(v),class:"grid"},svg);txt(yfmt?yfmt(v):String(v),x0-6,sy(v)+4,"",svg,"end")});
+    xs.forEach(function(t,i){txt(commas(t),sx(t),y1+15,"",svg,i===xs.length-1?"end":"middle")});txt(xl,x1,y1+29,"",svg,"end");txt(yl,x0+4,y0-4,"",svg,"start");return [sx,sy]}
+  function path(svg,P,style){var d="";P.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});var a={d:d,fill:"none"};for(var k in style)a[k]=style[k];el("path",a,svg)}
+
+  /* 1 · Estimate: fixed losses and mixture; I_t sampled (seeded). Naive: observed loss at the pulled arm, 0 elsewhere. */
+  var L1=[0.2,0.5,0.9],X1=[0.6,0.3,0.1],N1=1000,NV1=[[0,0,0]],PW1=[[0,0,0]],CNT1=[[0,0,0]];
+  (function(){var r=lcg(5),n=[0,0,0],p=[0,0,0],c=[0,0,0];for(var t=1;t<=N1;t++){var u=r(),I=u<X1[0]?0:u<X1[0]+X1[1]?1:2;n[I]+=L1[I];p[I]+=L1[I]/X1[I];c[I]++;
+    NV1.push(n.map(function(v){return v/t}));PW1.push(p.map(function(v){return v/t}));CNT1.push(c.slice())}})();
+  var FR1=50,PER1=N1/FR1;
+  function estDraw(good,auto){
+    swapButtons("e",good);clearVerdict("e");/*iters*/
+    (function(){var A=function(v){return "("+v.map(function(z){return z.toFixed(3)}).join(", ")+")"};
+      var G=[{name:"",cls:"",cols:["arm I<sub>t</sub>","loss seen ℓ(I<sub>t</sub>)"]},{name:"keep only what you saw",cls:"r-gd",cols:["average estimate (arms 1, 2, 3)"]}];if(good)G.push({name:"propensity weighting",cls:"r-new",cols:["ℓ(I<sub>t</sub>)/x(I<sub>t</sub>)","average estimate (arms 1, 2, 3)"]});
+      var R=[];[1,2,3,4,5,6,7,8,9,10,50,100,500,1000].forEach(function(t){var I=[0,1,2].filter(function(i){return CNT1[t][i]>CNT1[t-1][i]})[0],r=[commas(t),I+1,L1[I].toFixed(1),A(NV1[t])];if(good)r.push((L1[I]/X1[I]).toFixed(3),A(PW1[t]));R.push(r)});
+      iters("e","day t",G,R)})();var E=good?PW1:NV1,fin=E[N1];
+    $("e-plot").setAttribute("aria-label",(good?"Propensity-weighted":"Unweighted")+" average estimates after 1,000 days: "+fin.map(function(v){return v.toFixed(3)}).join(", ")+"; true losses 0.2, 0.5, 0.9.");
+    players.e.load({n:FR1,auto:auto,label:function(k){return "day "+commas(k*PER1)+" of "+commas(N1)},delay:function(){return 160},
+      render:function(k){var t=k*PER1,svg=$("e-plot");svg.replaceChildren();var e=E[t];
+        var y0=20,y1=200,sy=function(v){return y1-v/1.1*(y1-y0)};[0,0.5,1].forEach(function(v){el("line",{x1:60,y1:sy(v),x2:630,y2:sy(v),class:"grid"},svg);txt(String(v),54,sy(v)+4,"",svg,"end")});
+        txt("average estimate of ℓ(i)",64,14,"",svg,"start");
+        [0,1,2].forEach(function(i){var bx=110+i*180,bw=90;el("rect",{x:bx,y:sy(e[i]),width:bw,height:y1-sy(e[i]),class:"rd "+(good?"r-new":"r-gd")},svg);
+          el("line",{x1:bx-12,y1:sy(L1[i]),x2:bx+bw+12,y2:sy(L1[i]),stroke:"#1d292b","stroke-width":2,"stroke-dasharray":"5 3"},svg);
+          txt("true "+L1[i],bx+bw+14,sy(L1[i])+4,"lbl note",svg,"start");txt(t?e[i].toFixed(3):"",bx+bw/2,Math.min(sy(e[i]),Math.abs(e[i]-L1[i])<0.08?sy(L1[i]):1e9)-6,"num",svg);
+          txt("arm "+(i+1)+", x = "+X1[i],bx+bw/2,y1+18,"",svg);txt("pulled "+CNT1[t][i]+"×",bx+bw/2,y1+36,"",svg)});
+        board("e",[{h:"estimate"},{h:"rule"},{h:"arm 1",num:1},{h:"arm 2",num:1},{h:"arm 3",num:1}],[
+          good?{cls:"r-new",name:"propensity weighting",cells:["ℓ(I<sub>t</sub>)/x(I<sub>t</sub>) at the pulled arm, 0 elsewhere"].concat(e.map(function(v){return v.toFixed(3)}))}
+              :{cls:"r-gd",name:"keep only what you saw",cells:["ℓ(I<sub>t</sub>) at the pulled arm, 0 elsewhere"].concat(e.map(function(v){return v.toFixed(3)}))}])},
+      finish:function(){
+        if(good){verdict("e-verdict","fixed","Divide by the probability of the arm: after 1,000 days the averages are "+fin.map(function(v){return v.toFixed(3)}).join(", ")+", around the true losses. Arm 3 (x = 0.1) is pulled least, so its estimate jumps the most.")}
+        else verdict("e-verdict","problem","Keeping only what you saw averages to x(i)ℓ(i) = (0.12, 0.15, 0.09), not ℓ(i): after 1,000 days, "+fin.map(function(v){return v.toFixed(3)}).join(", ")+". Arm 3 looks best, but it is the worst.")}});
+  }
+  $("e-go").addEventListener("click",function(){estDraw(true,true)});$("e-again").addEventListener("click",function(){estDraw(false,true);$("e-go").focus()});
+
+  /* 2 · EXP3: K = 10, T = 3000, Bernoulli losses, means 0.6 except arm 4 (0.4). Pseudo-regret sum <x_t, mu> − T min mu. */
+  var K2=10,T2=3000,MU2=[],ETA2=Math.sqrt(2*Math.log(K2)/(T2*K2)),EX2=[0],UN2=[0],XB2=[0.1];for(var i2=0;i2<K2;i2++)MU2.push(i2===3?0.4:0.6);
+  (function(){var r=lcg(9),Lh=[],pr=0,pu=0,i;for(i=0;i<K2;i++)Lh.push(0);var mbar=MU2.reduce(function(a,b){return a+b},0)/K2;
+    for(var t=1;t<=T2;t++){var w=Lh.map(function(v){return Math.exp(-ETA2*v)}),s=w.reduce(function(a,b){return a+b},0),x=w.map(function(v){return v/s});
+      pr+=x.reduce(function(a,v,j){return a+v*MU2[j]},0)-0.4;pu+=mbar-0.4;
+      var u=r(),I=0,c=x[0];while(u>c&&I<K2-1){I++;c+=x[I]}var loss=r()<MU2[I]?1:0;Lh[I]+=loss/x[I];EX2.push(pr);UN2.push(pu);XB2.push(x[3])}})();
+  var FR2=60,PER2=T2/FR2,BND2=function(t){return Math.sqrt(2*t*K2*Math.log(K2))};
+  function expDraw(good,auto){
+    swapButtons("x",good);clearVerdict("x");/*iters*/
+    (function(){var c=["x<sub>t</sub>(best arm)","expected loss ⟨x<sub>t</sub>, μ⟩","pseudo-regret"],G=[{name:"explore only",cls:"r-gd",cols:c}];if(good)G.push({name:"EXP3",cls:"r-new",cols:c});
+      var R=[];[1,2,10,100,500,1000,1500,2000,2500,3000].forEach(function(t){var r=[commas(t),"0.100","0.580",UN2[t].toFixed(1)];if(good)r.push(XB2[t].toFixed(3),(0.6-0.2*XB2[t]).toFixed(3),EX2[t].toFixed(1));R.push(r)});
+      iters("x","day t",G,R)})();
+    $("x-rule").innerHTML=good?"<li>K = 10 arms, T = 3,000 days</li><li>η = √(2 ln K / (TK)) = √(2 ln 10 / 30,000) = "+ETA2.toFixed(4)+"</li><li>pseudo-regret ≤ TηK/2 + ln K/η = √(2TK ln K) = "+BND2(T2).toFixed(1)+"</li><li>lower bound, any algorithm: √(TK)/20 = "+(Math.sqrt(T2*K2)/20).toFixed(1)+"</li>"
+      :"<li>Explore only: x<sub>t</sub> uniform, no stepsize. Expected loss 0.58 a day against the best arm's 0.4</li>";
+    $("x-plot").setAttribute("aria-label",good?"Pseudo-regret over 3,000 days: exploring only reaches 540; EXP3 reaches "+EX2[T2].toFixed(1)+", under its bound "+BND2(T2).toFixed(1)+".":"Pseudo-regret over 3,000 days: exploring only grows linearly to 540.");
+    players.x.load({n:FR2,auto:auto,label:function(k){return "day "+commas(k*PER2)+" of "+commas(T2)},delay:function(){return 140},
+      render:function(k){var t=k*PER2,svg=$("x-plot");svg.replaceChildren();
+        var A=axes(svg,60,630,18,206,T2,560,[0,1000,2000,3000],[0,100,200,300,400,500],"day","pseudo-regret"),sx=A[0],sy=A[1];
+        if(good){var B=[];for(var u=0;u<=T2;u+=50)B.push([sx(u),sy(BND2(u))]);path(svg,B,{stroke:"#8a9694","stroke-width":1.4,"stroke-dasharray":"6 3"});txt("bound √(2TK ln K)",sx(T2)-4,sy(BND2(T2))-8,"lbl",svg,"end")}
+        var P=[];for(var v=0;v<=t;v+=25)P.push([sx(v),sy(UN2[v])]);polyline(svg,P,"r-gd");ring(svg,[sx(t),sy(UN2[t])],"r-gd");
+        if(good){var Q=[];for(var z=0;z<=t;z+=25)Q.push([sx(z),sy(EX2[z])]);polyline(svg,Q,"r-new");ring(svg,[sx(t),sy(EX2[t])],"r-new")}
+        $("x-now").innerHTML="day "+commas(t)+": explore only <span class='bad'>"+UN2[t].toFixed(1)+"</span>"+(good?", EXP3 <b>"+EX2[t].toFixed(1)+"</b>, weight on the best arm "+XB2[t].toFixed(3):"");
+        var rows=[{cls:"r-gd",name:"explore only",cells:["x<sub>t</sub> = uniform",UN2[t].toFixed(1),"0.100"]}];
+        if(good)rows.push({cls:"r-new",name:"EXP3",cells:["x<sub>t+1</sub>(i) ∝ x<sub>t</sub>(i) exp(−η ℓ̃<sub>t</sub>(i)), η = "+ETA2.toFixed(4),EX2[t].toFixed(1),XB2[t].toFixed(3)]});
+        /*legend*/legend(svg,good?[["explore only","r-gd"],["EXP3","r-new"],["bound √(2TK ln K)","#8a9694","6 3"]]:[["explore only","r-gd"]],64,24);board("x",[{h:"learner"},{h:"rule"},{h:"pseudo-regret",num:1},{h:"weight on best arm",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("x-verdict","fixed","EXP3, η = "+ETA2.toFixed(4)+": pseudo-regret "+EX2[T2].toFixed(1)+" after 3,000 days, under √(2TK ln K) = "+BND2(T2).toFixed(1)+". Its weight on the best arm grows from 0.1 to "+XB2[T2].toFixed(3)+".")}
+        else verdict("x-verdict","problem","Exploring only never uses what it learns: 0.18 extra loss every day, pseudo-regret 540 after 3,000 days. Linear in T.")}});
+  }
+  $("x-go").addEventListener("click",function(){expDraw(true,true)});$("x-again").addEventListener("click",function(){expDraw(false,true);$("x-go").focus()});
+
+  /* 3 · Regularize: X = [−1, 1], l_t(x) = g_t x, g = 0.5, −1, +1, ... T = 100. FTL: argmin G x (ties at 0). FTRL with
+         R = x²/2: x_t = clip(−η G_{t−1}), eta = sqrt((max R − min R)/(lambda² T)) = sqrt(1/(2T)), lambda = 1 = B = L. */
+  var T3=100,ETA3=Math.sqrt(1/(2*T3)),G3=function(t){return t===0?0.5:(t%2?-1:1)},FL3=[],FR3=[],BND3=Math.sqrt(2*T3);
+  (function(){var G=0,lf=0,lr=0;for(var t=0;t<T3;t++){var xf=G>0?-1:G<0?1:0,xr=Math.max(-1,Math.min(1,-ETA3*G)),g=G3(t);lf+=g*xf;lr+=g*xr;G+=g;var best=-Math.abs(G);
+    FL3.push({x:xf,reg:lf-best,G:G});FR3.push({x:xr,reg:lr-best})}})();
+  function regDraw(good,auto){
+    swapButtons("f",good);clearVerdict("f");/*iters*/
+    (function(){var c=["x<sub>t</sub>","loss g<sub>t</sub>x<sub>t</sub>","regret"],G=[{name:"",cls:"",cols:["g<sub>t</sub>"]},{name:"Follow the Leader",cls:"r-gd",cols:c}];if(good)G.push({name:"FTRL",cls:"r-new",cols:c});
+      var R=[];[1,2,3,4,5,6,7,8,9,10,20,50,99,100].forEach(function(t){var g=G3(t-1),a=FL3[t-1],r=[t,fmt(g,1),fmt(a.x,0),fmt(g*a.x,1),a.reg.toFixed(1)];if(good){var b=FR3[t-1];r.push(fmt(b.x,3),fmt(g*b.x,3),b.reg.toFixed(2))}R.push(r)});
+      iters("f","round t",G,R)})();
+    $("f-rule").innerHTML=good?"<li>R(x) = ½x² on [−1, 1]: max R − min R = ½; |g<sub>t</sub>| ≤ 1, so λ = 1</li><li>η = √((max R − min R)/(λ²T)) = √(1/200) = "+ETA3.toFixed(4)+"</li><li>x<sub>t</sub> = Π<sub>[−1,1]</sub>(−η Σ<sub>τ&lt;t</sub> g<sub>τ</sub>): lazy projected gradient descent</li><li>Regret ≤ 2λ√(T(max R − min R)) = BL√(2T) = "+BND3.toFixed(2)+"</li>"
+      :"<li>Follow the Leader: x<sub>t</sub> = argmin Σ<sub>τ&lt;t</sub> g<sub>τ</sub>x, an endpoint; no stepsize</li>";
+    $("f-plot").setAttribute("aria-label",good?"Choices and regret over 100 rounds: FTL jumps between −1 and +1, regret 99.5; FTRL stays within 0.04 of 0, regret "+FR3[T3-1].reg.toFixed(2)+".":"Choices and regret over 100 rounds: FTL jumps between −1 and +1 and loses 1 every round after the first, regret 99.5.");
+    players.f.load({n:50,auto:auto,label:function(k){return "round "+2*k+" of "+T3},delay:function(){return 160},
+      render:function(k){var n=2*k,svg=$("f-plot");svg.replaceChildren();
+        var sxa=function(t){return 60+t/T3*570};var yA=function(v){return 70-v*42};
+        [-1,0,1].forEach(function(v){el("line",{x1:60,y1:yA(v),x2:630,y2:yA(v),class:"grid"},svg);txt(String(v).replace("-","−"),54,yA(v)+4,"",svg,"end")});txt("choice x",64,20,"",svg,"start");
+        var P=[];for(var t=0;t<n;t++)P.push([sxa(t+1),yA(FL3[t].x)]);polyline(svg,P,"r-gd");
+        if(good){var Q=[];for(var u=0;u<n;u++)Q.push([sxa(u+1),yA(FR3[u].x)]);polyline(svg,Q,"r-new")}
+        var A=axes(svg,60,630,140,222,T3,100,[0,25,50,75,100],[0,50,100],"round","regret"),sx=A[0],sy=A[1];
+        if(good)path(svg,[[sx(0),sy(BND3)],[sx(T3),sy(BND3)]],{stroke:"#8a9694","stroke-width":1.4,"stroke-dasharray":"6 3"});
+        var R=[[sx(0),sy(0)]];for(var v=0;v<n;v++)R.push([sx(v+1),sy(FL3[v].reg)]);polyline(svg,R,"r-gd");ring(svg,R[R.length-1],"r-gd");
+        if(good){var S2=[[sx(0),sy(0)]];for(var z=0;z<n;z++)S2.push([sx(z+1),sy(FR3[z].reg)]);polyline(svg,S2,"r-new");ring(svg,S2[S2.length-1],"r-new");txt("bound "+BND3.toFixed(2),sx(T3)-4,sy(BND3)-5,"lbl",svg,"end")}
+        var f=n?FL3[n-1]:{x:0,reg:0},r=n?FR3[n-1]:{x:0,reg:0};
+        $("f-now").innerHTML="round "+n+": FTL x = "+fmt(f.x,0)+", regret <span class='bad'>"+f.reg.toFixed(1)+"</span>"+(good?"; FTRL x = "+fmt(r.x,3)+", regret <b>"+r.reg.toFixed(2)+"</b>":"");
+        var rows=[{cls:"r-gd",name:"Follow the Leader",cells:["smallest hindsight loss so far",fmt(f.x,0),f.reg.toFixed(1)]}];
+        if(good)rows.push({cls:"r-new",name:"FTRL",cells:["smallest Σ ℓ<sub>τ</sub>(x) + R(x)/η, η = "+ETA3.toFixed(4),fmt(r.x,3),r.reg.toFixed(2)]});
+        /*legend*/legend(svg,good?[["Follow the Leader","r-gd"],["FTRL","r-new"]]:[["Follow the Leader","r-gd"]],64,142);board("f",[{h:"learner"},{h:"rule"},{h:"x<sub>t</sub>",num:1},{h:"regret",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("f-verdict","fixed","FTRL, η = "+ETA3.toFixed(4)+": the leader is stable, x stays within η/2 = "+(ETA3/2).toFixed(3)+" of 0. Regret "+FR3[T3-1].reg.toFixed(2)+" after 100 rounds, under BL√(2T) = "+BND3.toFixed(2)+".")}
+        else verdict("f-verdict","problem","The cumulative loss flips sign every round, so the leader flips between −1 and +1, and each round's loss is 1. Regret "+FL3[T3-1].reg.toFixed(1)+" after 100 rounds: unstable leader, linear regret.")}});
+  }
+  $("f-go").addEventListener("click",function(){regDraw(true,true)});$("f-again").addEventListener("click",function(){regDraw(false,true);$("f-go").focus()});
+
+  /* 4 · Minimax: slide 78's game. dl/dx = 2 − 7y, dl/dy = 3 − 7x; lambda = 5 on [0, 1]². Both players lazy projected GD
+         (FTRL with ½x²), eta = sqrt(½ / (lambda² T)), from x = y = 0. Gap = max_y l(x, y) − min_x l(x, y). */
+  var T4=2000,LAM4=5,ETA4=Math.sqrt(0.5/(LAM4*LAM4*T4)),Z4=[],ell=function(x,y){return -3*x*y+x*(1-y)+2*(1-x)*y-(1-x)*(1-y)};
+  function gap(x,y){return Math.max(ell(x,0),ell(x,1))-Math.min(ell(0,y),ell(1,y))}
+  (function(){var Gx=0,Gy=0,sx=0,sy=0;for(var t=1;t<=T4;t++){var x=Math.max(0,Math.min(1,-ETA4*Gx)),y=Math.max(0,Math.min(1,ETA4*Gy));sx+=x;sy+=y;Gx+=2-7*y;Gy+=3-7*x;
+    Z4.push({x:x,y:y,ax:sx/t,ay:sy/t,g:gap(x,y),ag:gap(sx/t,sy/t)})}})();
+  var THM4=function(t){return LAM4*2*Math.sqrt(2/t)},FR4=50,PER4=T4/FR4;
+  function zDraw(good,auto){
+    swapButtons("z",good);clearVerdict("z");/*iters*/
+    (function(){var c=["(x, y)","ℓ(x, y)","gap"],G=[{name:"last strategies",cls:"r-gd",cols:c}];if(good)G.push({name:"average strategies",cls:"r-new",cols:c});
+      var R=[];[1,2,3,4,5,10,50,100,500,1000,1500,2000].forEach(function(t){var z=Z4[t-1],r=[commas(t),"("+z.x.toFixed(2)+", "+z.y.toFixed(2)+")",fmt(ell(z.x,z.y),3),z.g.toFixed(3)];if(good)r.push("("+z.ax.toFixed(3)+", "+z.ay.toFixed(3)+")",fmt(ell(z.ax,z.ay),3),z.ag.toFixed(3));R.push(r)});
+      iters("z","round t",G,R)})();
+    $("z-rule").innerHTML="<li>|∂ℓ/∂x| = |2 − 7y| ≤ 5, |∂ℓ/∂y| = |3 − 7x| ≤ 4 on [0, 1]: λ = 5</li><li>η = √((max R − min R)/(λ²T)) = √(½ / (25 · 2,000)) = "+ETA4.toFixed(4)+"</li><li>x<sub>t</sub> = Π<sub>[0,1]</sub>(−η Σ ∂ℓ/∂x), y<sub>t</sub> = Π<sub>[0,1]</sub>(η Σ ∂ℓ/∂y)</li>"+(good?"<li>approximation λ(max‖x‖ + max‖y‖)√(2/T) = 10√(2/T) = "+THM4(T4).toFixed(3)+"</li>":"");
+    $("z-plot").setAttribute("aria-label",good?"Strategy square: the last strategies circle widely; the averages close in on (3/7, 2/7), gap "+Z4[T4-1].ag.toFixed(3)+".":"Strategy square: the last strategies circle around (3/7, 2/7) without settling; gap "+Z4[T4-1].g.toFixed(2)+" at round 2,000.");
+    players.z.load({n:FR4,auto:auto,label:function(k){return "round "+commas(Math.max(1,k*PER4))+" of "+commas(T4)},delay:function(){return 150},
+      render:function(k){var t=Math.max(1,k*PER4),svg=$("z-plot");svg.replaceChildren();var x0=70,y0=14,S=220,sx=function(v){return x0+v*S},sy=function(v){return y0+S-v*S};
+        el("rect",{x:x0,y:y0,width:S,height:S,fill:"none",class:"axis",stroke:"#8a9694"},svg);
+        [0,0.5,1].forEach(function(v){txt(String(v),sx(v),y0+S+15,"",svg);txt(String(v),x0-6,sy(v)+4,"",svg,"end")});
+        txt("x: A on economy",sx(0.5),y0+S+30,"",svg);var yl=txt("y: B on morality",20,sy(0.5),"",svg);yl.setAttribute("transform","rotate(-90 20 "+sy(0.5)+")");
+        var P=[];for(var i=0;i<t;i+=4)P.push([sx(Z4[i].x),sy(Z4[i].y)]);var d="";P.forEach(function(q,j){d+=(j?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:d,class:"rp r-gd",style:"stroke-width:1;opacity:.55"},svg);
+        var c=Z4[t-1];ring(svg,[sx(c.x),sy(c.y)],"r-gd");
+        if(good){var Q=[];for(var j=0;j<t;j+=4)Q.push([sx(Z4[j].ax),sy(Z4[j].ay)]);polyline(svg,Q,"r-new");ring(svg,[sx(c.ax),sy(c.ay)],"r-new")}
+        el("circle",{cx:sx(3/7),cy:sy(2/7),r:4,fill:"#1d292b"},svg);txt("(3/7, 2/7)",sx(3/7)+8,sy(2/7)+16,"lbl note",svg,"start");
+        var G0=330,GW=290,gx=function(u){return G0+u/T4*GW},gy=function(v){return y0+S-v/3.3*S};
+        [0,1,2,3].forEach(function(v){el("line",{x1:G0,y1:gy(v),x2:G0+GW,y2:gy(v),class:"grid"},svg);txt(String(v),G0-6,gy(v)+4,"",svg,"end")});
+        txt("gap",G0+4,y0+6,"",svg,"start");[0,1000,2000].forEach(function(u,i){txt(commas(u),gx(u),y0+S+15,"",svg,i===2?"end":"middle")});txt("round",G0+GW,y0+S+30,"",svg,"end");
+        var Pg=[];for(var a=0;a<t;a+=10)Pg.push([gx(a+1),gy(Math.min(3,Z4[a].g))]);path(svg,Pg,{stroke:"#7d2a33","stroke-width":1,opacity:.7});
+        if(good){var Qg=[];for(var b=0;b<t;b+=10)Qg.push([gx(b+1),gy(Math.min(3,Z4[b].ag))]);polyline(svg,Qg,"r-new");var Bt=[];for(var e2=40;e2<=T4;e2+=20)Bt.push([gx(e2),gy(Math.min(3,THM4(e2)))]);path(svg,Bt,{stroke:"#8a9694","stroke-width":1.4,"stroke-dasharray":"6 3"})}
+        $("z-now").innerHTML="round "+commas(t)+": last ("+c.x.toFixed(2)+", "+c.y.toFixed(2)+"), gap <span class='bad'>"+c.g.toFixed(2)+"</span>"+(good?"; average ("+c.ax.toFixed(3)+", "+c.ay.toFixed(3)+"), gap <b>"+c.ag.toFixed(3)+"</b>, bound "+THM4(t).toFixed(3):"");
+        var rows=[{cls:"r-gd",name:"last strategies",cells:["(x<sub>t</sub>, y<sub>t</sub>)","("+c.x.toFixed(2)+", "+c.y.toFixed(2)+")",c.g.toFixed(3)]}];
+        if(good)rows.push({cls:"r-new",name:"average strategies",cells:["(x̄, ȳ) = (1/T)Σ(x<sub>t</sub>, y<sub>t</sub>)","("+c.ax.toFixed(3)+", "+c.ay.toFixed(3)+")",c.ag.toFixed(3)]});
+        /*legend*/legend(svg,good?[["last strategies","r-gd"],["average strategies","r-new"],["bound 10√(2/T)","#8a9694","6 3"]]:[["last strategies","r-gd"]],-1,24);board("z",[{h:"strategies"},{h:"rule"},{h:"(x, y)",num:1},{h:"gap",num:1}],rows)},
+      finish:function(){var c=Z4[T4-1];
+        if(good){verdict("z-verdict","fixed","Average strategies after 2,000 rounds: ("+c.ax.toFixed(3)+", "+c.ay.toFixed(3)+"), gap "+c.ag.toFixed(3)+", under 10√(2/T) = "+THM4(T4).toFixed(3)+". The equilibrium is (3/7, 2/7) = (0.429, 0.286), value −1/7: A gains 1/7 million voters.")}
+        else verdict("z-verdict","problem","The last strategies keep circling: at round 2,000 they are ("+c.x.toFixed(2)+", "+c.y.toFixed(2)+"), and a player could still gain "+c.g.toFixed(2)+" (gap = max<sub>y</sub> ℓ(x, y) − min<sub>x</sub> ℓ(x, y)).")}});
+  }
+  $("z-go").addEventListener("click",function(){zDraw(true,true)});$("z-again").addEventListener("click",function(){zDraw(false,true);$("z-go").focus()});
+
+
+  /* 0 · Overview: the unit's main method on a simple example; chart grows with the run, table shows every step */
+  function overviewData(){function lcg(s){return function(){s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296}}
+    var r=lcg(7),eta=0.3,L=[0,0],mu=[0.3,0.7],P=[],rows=[];
+    for(var t=0;t<=16;t++){var w=[Math.exp(-eta*L[0]),Math.exp(-eta*L[1])],x=[w[0]/(w[0]+w[1]),w[1]/(w[0]+w[1])];P.push(x[0]);if(t===16)break;
+      var I=r()<x[0]?0:1,l=r()<mu[I]?1:0,est=l/x[I];L[I]+=est;
+      rows.push([t+1,x[0].toFixed(3)+", "+x[1].toFixed(3),I+1,l,x[I].toFixed(3),I===0?est.toFixed(3)+", 0":"0, "+est.toFixed(3),L[0].toFixed(3)+", "+L[1].toFixed(3)])}
+    return {n:16,xlab:"round",y:[0,1],yt:[0,0.5,1],ylab:"x(arm 1): weight on the better arm",series:[{name:"x(1) =",color:"#1f6b5c",vals:P,fmt:function(v){return v.toFixed(3)}}],
+      head:["t","x<sub>t</sub> (arm 1, arm 2)","arm I<sub>t</sub>","loss seen","x<sub>t</sub>(I<sub>t</sub>)","estimate ℓ̃<sub>t</sub>","estimates so far"],rows:rows,
+      aria:"Weight on arm 1 over 16 rounds of EXP3: it rises from 0.5 to about 0.77 as arm 2's observed losses, divided by its probability, add up"}}
+  function overviewRun(){
+    var c=overviewData(),h="<tr>"+c.head.map(function(x){return "<th>"+x+"</th>"}).join("")+"</tr>";
+    c.rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});$("ov-log").innerHTML=h;
+    $("ov-plot").setAttribute("aria-label",c.aria);
+    players.ov.load({n:c.n,auto:false,label:function(k){return c.xlab+" "+k+" of "+c.n},delay:function(){return c.delay||500},finish:function(){},
+      render:function(k){var svg=$("ov-plot");svg.replaceChildren();if(c.render){c.render(svg,k);return}var W=640,H=240,pl=56,pr=150,pt=16,pb=30;
+        var sx=function(t){return pl+t/c.n*(W-pl-pr)},sy=function(v){return pt+(c.y[1]-v)/(c.y[1]-c.y[0])*(H-pt-pb)};
+        c.yt.forEach(function(v){el("line",{x1:pl,y1:sy(v),x2:W-pr,y2:sy(v),stroke:"#dfe5e3"},svg);txt(String(v).replace("-","−"),pl-6,sy(v)+4,"",svg,"end")});
+        [0,Math.round(c.n/2),c.n].forEach(function(t){txt(String(t),sx(t),H-12,"",svg)});txt(c.xlab,W-pr+18,H-12,"",svg,"start");
+        txt(c.ylab,pl,pt-4,"",svg,"start");
+        c.series.forEach(function(se,j){var d="";for(var t=0;t<=k;t++){d+=(t?"L":"M")+sx(t).toFixed(1)+" "+sy(se.vals[t]).toFixed(1)}
+          el("path",{d:d,fill:"none",stroke:se.color,"stroke-width":2.4,"stroke-dasharray":se.dash||""},svg);
+          for(var u=0;u<=k;u++)el("circle",{cx:sx(u),cy:sy(se.vals[u]),r:u===k?4.5:2.4,fill:se.color},svg);
+          var ty=sy(se.vals[k])+4+(se.dy||0);var lb=txt(se.name+" "+se.fmt(se.vals[k]),sx(k)+8,ty,"",svg,"start");lb.setAttribute("fill",se.color);lb.setAttribute("font-weight","700")})}});
+  }
+
+  /* navigation: a step's run plays the first time its tab opens; leaving a tab pauses it */
+  var tabs=Array.from(document.querySelectorAll(".step")),panels=Array.from(document.querySelectorAll(".stage"));
+  var nextNames=['Estimate','EXP3', 'Regularize', 'Minimax', ''];
+  function show(i,focus){var old=order[cur];if(old!==order[i])players[old].pause();cur=i;
+    tabs.forEach(function(t,n){t.setAttribute("aria-selected",String(n===i));t.tabIndex=n===i?0:-1});panels.forEach(function(p,n){p.hidden=n!==i});
+    $("prev").disabled=i===0;$("next").disabled=i===panels.length-1;$("next-label").textContent=nextNames[i]?"Next: "+nextNames[i]+" ":"";$("pcount").textContent=(i+1)+" of "+panels.length;
+    var pl=players[order[i]];if(!pl.played&&!pl.ended)pl.play();
+    if(focus)panels[i].querySelector("h2").focus()}
+  tabs.forEach(function(t,i){t.addEventListener("click",function(){show(i,false)});t.addEventListener("keydown",function(e){var j=null;if(e.key==="ArrowRight")j=(i+1)%tabs.length;if(e.key==="ArrowLeft")j=(i+tabs.length-1)%tabs.length;if(e.key==="Home")j=0;if(e.key==="End")j=tabs.length-1;if(j!==null){e.preventDefault();show(j,false);tabs[j].focus()}})});
+  $("prev").addEventListener("click",function(){show(cur-1,true)});$("next").addEventListener("click",function(){show(cur+1,true)});
+  estDraw(false,false);expDraw(false,false);regDraw(false,false);zDraw(false,false);overviewRun();show(0,false);
+})();
+</script>
+</body>
+</html>

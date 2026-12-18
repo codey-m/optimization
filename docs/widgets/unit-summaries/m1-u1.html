@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Does GD work?</title>
+<!--
+  6.7205.1x Module 1, Unit 1 summary (lectures 1.1–1.2). TA draft, 2026-12-07. Code base: CV&NLP unit summaries.
+  Steps follow Pablo's deck Lecture_02-2.pptx, Optimization (I):
+    1 Stepsize        slides 7, 10–11 (and 21: "Stepsize too large ... may oscillate or diverge")
+    2 Stationary      slide 12 ("Under right assumptions, GD works. It drives the gradient to zero!")
+    3 Zig-zag         slides 13–14 (condition number, zig-zag)
+    4 Convexity       slides 15–19 (stationary = global; Case I smooth, rate "slow")
+    5 Strongly convex slide 20 (Case II, "linear rate"); recap from slide 21, closing question from slide 21
+  Previews: m1_ps1_p1 (steps 1–2), m1_ps1_p2 (step 4). Steps 3 and 5 have no problem yet.
+  Text uses the slides' own wording (quoted or lightly trimmed); scenes and verdicts are short factual lines about the
+  examples. The examples (2x^2, the two-dip quartic (step 2 plots only [0, 2.1]; step 4 shows both dips), log cosh, the Q = 10 bowl) are illustrative stand-ins.
+  Equations on the slides are images; all were checked against the pptx on 2026-12-17 (see "Slide check" below).
+  2026-12-17, presentation only (text accepted 2026-12-07 unchanged): each run animates its iterates (play/pause, step, replay;
+  prefers-reduced-motion draws the finished run with no timer); a "Stepsize" box beside each run shows the calculation that
+  sets the step and the current update; the verdict appears when the run ends. Readout, table and aria-labels carry the whole run.
+  Slide check, 2026-12-17 (equation images read from the pptx): slide 11 writes f = (1/2) a x^2, x_{k+1} = (1 - eta a) x_k,
+  |1 - eta a| < 1, 0 <= eta <= 2/a (the box uses a = f'' = 4 = L). Slide 12: eta = 1/L, ||grad f(x) - grad f(y)|| <= L||x - y||,
+  lim ||grad f(x_k)|| = 0. Slide 19: eta = 1/L, f(x_k) <= L/(2k) ||x0 - x*||^2. Slide 20: eta = 2/(L + mu), Q = L/mu,
+  f(x_k) <= L/2 ((Q-1)/(Q+1))^{2k} ||x0 - x*||^2; slide 21: "Condition number Q = L/mu crucially affects rate".
+  2026-12-18, user: added tab 0 "Overview": the unit summary (user's wording), eight definitions in slide wording (Rate removed by the user), and GD working on
+  f = x^2 (illustrative; eta = 0.25 halves x each step) with an animation and a table of every step.
+  2026-12-18, user: removed slide 12's rate bound from step 2's box list, table and gradient panel and from its solution text.
+  2026-12-18, user: no per-iterate line in the box; a table of all the values instead (readouts and outside tables folded in).
+  2026-12-18, user: no large end-of-run verdict line anywhere ("appears then disappears"); removed.
+  2026-12-18, user: format is The idea / The example / run (failure, then success on the button) / box "The issue" -> "The solution".
+  "What changed" is folded into "The solution"; the verdict sits at the foot of the box. Convexity: no chord/tangent quotes and no
+  1/k rate (that is step 5), so its 8/k bound is gone too.
+  2026-12-18, user: the Stationary tab had no clear point. Rebuilt on slide 12 ("GD drives the gradient to zero"): a second panel
+  plots |f'(x_k)| on a log scale against slide 12's rate bound; slide 9's questions frame it. "What changed" now shows as soon as
+  the button is clicked (all steps), not when the run ends.
+  2026-12-18, user: "we need actual explanations". Each step now opens with an always-visible box: "The idea" (slides 7, 9–21
+  and Pablo's speaker notes, lightly trimmed) and "The example" (what the example shows, in the slides' terms).
+  2026-12-17, user: "match the slides". Step 5's strongly convex run now uses 2/(L + mu) = 1/7 and (Q-1)/(Q+1) = 6/7
+  (was 1/L and 1 - mu/L); the condition number is written Q throughout (was kappa; slides 13-14 label the plots q).
+-->
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{--ink:#1d292b;--muted:#5a676a;--line:#cfd7d5;--paper:#f7f8f5;--a:#a31f34;--grey:#7b8785;--bad:#7d2a33;--curve:#3d4a4d;
+        --step:#8e3b74;--step-w:#f6eaf2;--stat:#267153;--stat-w:#e8f3ec;--zig:#684a8f;--zig-w:#f0ebf7;
+        --cvx:#9a5b00;--cvx-w:#fff2d9;--strong:#006b68;--strong-w:#e4f3f1}
+  body{margin:0;padding:18px 16px 26px;background:var(--paper);color:var(--ink);font:16px/1.45 Arial,Helvetica,sans-serif}
+  main{max-width:840px;margin:auto}
+  button{font:inherit;cursor:pointer}button:disabled{cursor:default;opacity:.45}
+  button:focus-visible,h2:focus-visible{outline:3px solid #176ca5;outline-offset:3px}
+  [hidden]{display:none!important}
+  [data-tone="step"]{--tone:var(--step);--wash:var(--step-w)}[data-tone="stat"]{--tone:var(--stat);--wash:var(--stat-w)}
+  [data-tone="zig"]{--tone:var(--zig);--wash:var(--zig-w)}[data-tone="cvx"]{--tone:var(--cvx);--wash:var(--cvx-w)}
+  [data-tone="strong"]{--tone:var(--strong);--wash:var(--strong-w)}[data-tone="intro"]{--tone:#3b4a4c;--wash:#eef1f0}
+  .summary{margin:-4px 0 16px;font:italic 21px/1.4 Georgia,"Times New Roman",serif}
+  .defs{margin:0 0 16px;padding:0;list-style:none;display:grid;gap:8px}
+  .defs li{padding:9px 14px;border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:4px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .defs li b{display:block;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .defs .src{color:var(--muted);font:12px Arial,sans-serif}
+  .eyebrow{margin:0 0 3px;color:var(--a);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+  h1{margin:0 0 14px;font:500 clamp(28px,5vw,38px)/1.1 Georgia,"Times New Roman",serif}
+  .steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .step{display:grid;justify-items:center;gap:1px;padding:7px 4px;border:1px solid var(--line);border-top:4px solid var(--tone);border-radius:4px;background:#fff;color:#4a5659;font-size:14px}
+  .step b{font:700 12px "Courier New",monospace;color:var(--tone)}
+  .step[aria-selected="true"]{background:var(--wash);border-color:var(--tone);color:var(--ink);font-weight:700}
+  .stage{position:relative;padding:20px 20px 18px;border:1px solid var(--line);border-top:5px solid var(--tone);border-radius:8px;background:#fff}
+  .kicker{margin:0 0 2px;color:var(--tone);font:700 13px "Courier New",monospace;text-transform:uppercase}
+  h2{margin:0 0 14px;font:500 clamp(22px,4.2vw,29px)/1.22 Georgia,"Times New Roman",serif}
+  h2 .m,.m{font-family:"Courier New",monospace;font-size:.92em}
+
+  .plot{display:block;width:100%;height:auto;max-width:640px;margin:0 auto}
+  .plot text{font:12px Arial,sans-serif;fill:var(--muted)}
+  .plot .axis{stroke:#b9c2c0;stroke-width:1}
+  .plot .fn{fill:none;stroke:var(--curve);stroke-width:2}
+  .plot .fn.ghost{stroke:#c6cecc}
+  .plot .path{fill:none;stroke-width:1.8}
+  .plot .path.bad{stroke:var(--bad)}.plot .path.good{stroke:var(--tone)}
+  .plot .pt{stroke:#fff;stroke-width:1}
+  .plot .pt.bad{fill:var(--bad)}.plot .pt.good{fill:var(--tone)}
+  .plot .head.bad{fill:var(--bad)}.plot .head.good{fill:var(--tone)}
+  .plot .num{font:700 13px "Courier New",monospace;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}.plot .num.bad{fill:var(--bad)}.plot .num.good{fill:var(--tone)}
+  .plot .ring{fill:none;stroke:#d5dcda;stroke-width:1}
+  .plot .chord{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:5 4}
+  .plot .lbl{font-weight:700}
+  .plot .note{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}.plot .lbl.bad{fill:var(--bad)}.plot .lbl.good{fill:var(--tone)}
+  .plot .star{fill:var(--ink)}
+  .plot .grid{stroke:#eef1f0;stroke-width:1}
+  .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+  .pair figure{margin:0}.pair figcaption{font-size:13px;color:var(--muted);text-align:center}
+  .readout{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;margin:8px 0 0;font:14px "Courier New",monospace;color:var(--muted)}
+  .readout b{color:var(--ink)}
+  table.log{margin:8px auto 0;border-collapse:collapse;font:14px "Courier New",monospace}
+  table.log th,table.log td{padding:3px 12px;border-bottom:1px solid var(--line);text-align:right}
+  table.log th{font:700 12px Arial,sans-serif;color:var(--muted);letter-spacing:.03em}
+  table.log td.b{color:var(--tone);font-weight:700}
+
+  /* player: play/pause, step, replay; the iterates appear one at a time */
+  .player{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;margin:6px 0 0}
+  .player button{min-height:40px;min-width:44px;padding:6px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+  .player button[data-act="play"]{min-width:86px;border-color:var(--tone);color:var(--tone);font-weight:700}
+  .player .pk{min-width:9.5em;color:var(--muted);font:14px "Courier New",monospace;text-align:center}
+  .plot .cur{fill:none;stroke:var(--tone);stroke-width:2}.plot .cur.bad{stroke:var(--bad)}
+  /* the calculation that sets the stepsize, beside the run */
+  .calc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 18px;margin:10px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--tone);border-radius:4px;background:#fbfcfb;font:14px/1.5 "Courier New",monospace}
+  .calc h3{grid-column:1/-1;margin:0;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .calc ol{margin:0;padding:0 0 0 1.4em}.calc li{margin:0}
+  .calc .why{grid-column:1/-1;margin:2px 0 8px;font:17px/1.45 Georgia,"Times New Roman",serif;color:var(--ink)}
+  .calc .verdict{grid-column:1/-1;margin:10px 0 2px;font-size:19px}
+  .calc .vals{align-self:start;overflow-x:auto}
+  .calc .vals table{border-collapse:collapse;font:13px "Courier New",monospace;margin:0 auto}
+  .calc .vals th,.calc .vals td{padding:2px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  .calc .vals th{font:700 11px Arial,sans-serif;color:var(--muted)}
+  .calc .vals td.b{color:var(--tone);font-weight:700}.calc .vals td.x{color:var(--bad);font-weight:700}
+  .calc .now{align-self:start;padding:6px 10px;border-radius:4px;background:var(--wash);color:var(--ink)}
+  .calc .now b{color:var(--tone)}.calc .now .bad{color:var(--bad);font-weight:700}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  .verdict{margin:16px 0 6px;font:21px/1.32 Georgia,"Times New Roman",serif}
+  .verdict.problem{color:var(--bad)}.verdict.fixed{color:var(--tone)}
+  .aside{margin:0 0 14px;color:var(--muted);font-size:14px}
+  .explain{margin:-4px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .explain p{margin:0}.explain p+p{margin-top:8px}
+  .explain b{color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;margin-right:6px}
+  .changed{margin:4px 0 14px;padding:12px 14px;border-left:5px solid var(--tone);background:var(--wash);font:18px/1.42 Georgia,"Times New Roman",serif}
+  .changed b{display:block;margin-bottom:2px;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .act{margin-top:14px;display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .go{display:inline-grid;justify-items:start;gap:1px;min-height:52px;padding:8px 18px;border:2px solid var(--tone);border-radius:7px;background:var(--tone);color:#fff;font-size:17px;font-weight:700}
+  .go small{font-size:12px;font-weight:400;opacity:.85}
+  .again{min-height:44px;padding:8px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+
+  .recap{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:4px 0 10px}
+  .recap div{padding:8px 6px;border-top:4px solid var(--tone);background:var(--wash);font-size:13px;text-align:center}
+  .recap b{display:block;color:var(--tone);font-size:13px}
+  .next{margin:0 0 14px;font:italic 17px Georgia,serif;color:var(--ink)}
+
+  .pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+  .pager button{min-height:46px;padding:8px 14px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:15px}
+  .pcount{color:#5b686b;font:13px "Courier New",monospace}
+
+  @media(max-width:640px){
+    body{padding:12px 8px 22px}.stage{padding:15px 11px}
+    .verdict,.calc .verdict{font-size:17px}.explain,.calc .why{font-size:16px}
+    .step{font-size:12px}.wide{display:none}.recap{grid-template-columns:1fr 1fr}
+    .pair{grid-template-columns:minmax(0,1fr)}
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+    .plot text{font-size:17px}.plot .num{font-size:18px}
+  }
+  @media(max-width:430px){.step{font-size:11px;padding:6px 2px}}
+  @media(max-width:560px){.steps{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Unit 1 synthesis</p>
+  <h1>Does GD work?</h1>
+  <nav class="steps" role="tablist" aria-label="Overview and five steps">
+    <button class="step" role="tab" id="tab-0" aria-controls="stage-0" data-tone="intro"><b>0</b>Overview</button>
+    <button class="step" role="tab" id="tab-1" aria-controls="stage-1" data-tone="step"><b>1</b>Stepsize</button>
+    <button class="step" role="tab" id="tab-2" aria-controls="stage-2" data-tone="stat"><b>2</b>Stationary</button>
+    <button class="step" role="tab" id="tab-3" aria-controls="stage-3" data-tone="zig"><b>3</b>Zig-zag</button>
+    <button class="step" role="tab" id="tab-4" aria-controls="stage-4" data-tone="cvx"><b>4</b>Convexity</button>
+    <button class="step" role="tab" id="tab-5" aria-controls="stage-5" data-tone="strong"><b>5</b>Strongly&nbsp;convex</button>
+  </nav>
+
+  <!-- 0 · Overview: summary (user's wording), definitions (slide wording), GD working on a simple example (illustrative) -->
+  <section class="stage" id="stage-0" role="tabpanel" aria-labelledby="tab-0" data-tone="intro">
+    <p class="kicker">0 · Overview</p>
+    <h2 tabindex="-1">Summary</h2>
+    <p class="summary">Finding the minimum of differentiable functions with gradient descent, when it works, and when it’s fast.</p>
+    <ul class="defs">
+      <li><b>Definition 1: Gradient descent (GD)</b>Simple, natural iterative algorithm: at each step, move in the direction of (negative) gradient, <span class="m">x<sub>k+1</sub> = x<sub>k</sub> − η∇f(x<sub>k</sub>)</span>. <span class="src">(slide 7)</span></li>
+      <li><b>Definition 2: Stepsize</b>The amount <span class="m">η</span> (positive) of each move; also called the “learning rate”. <span class="src">(slides 7, 9)</span></li>
+      <li><b>Definition 3: Stationary point</b>A point with zero gradient, <span class="m">∇f(x) = 0</span>. It may or may not be a local or global minimum. <span class="src">(slide 9; notes)</span></li>
+      <li><b>Definition 4: Local and global minimum</b><span class="m">x*</span> is a global minimum if <span class="m">f(x*) ≤ f(x)</span> for all <span class="m">x</span>, and a local minimum if this holds for only <span class="m">x</span> near <span class="m">x*</span>. <span class="src">(slide 9)</span></li>
+      <li><b>Definition 5: Lipschitz gradient (smooth)</b><span class="m">‖∇f(x) − ∇f(y)‖ ≤ L‖x − y‖</span>: an upper bound <span class="m">L</span> on the curvature. In one dimension, <span class="m">|f″| ≤ L</span>. <span class="src">(slide 12; notes)</span></li>
+      <li><b>Definition 6: Convex</b><span class="m">f(λx + (1 − λ)y) ≤ λf(x) + (1 − λ)f(y)</span> for all <span class="m">x, y</span> and <span class="m">λ ∈ [0, 1]</span>. If <span class="m">f</span> is twice differentiable, equivalently: “Hessian is positive semidefinite at all points”, “nonnegative curvature”. <span class="src">(slides 16–17)</span></li>
+      <li><b>Definition 7: Strongly convex</b>Upper AND lower bounds on curvature, <span class="m">μI ⪯ ∇²f(x) ⪯ LI</span> with <span class="m">μ &gt; 0</span>. In one dimension, <span class="m">μ ≤ f″ ≤ L</span>. <span class="src">(slide 20)</span></li>
+      <li><b>Definition 8: Condition number</b><span class="m">Q = L/μ</span>, the ratio of the largest to the smallest curvature; for a quadratic, of the largest to the smallest eigenvalue. <span class="src">(slides 13, 20; notes)</span></li>
+    </ul>
+    <h2 tabindex="-1" style="font-size:22px">Gradient descent at work: <span class="m">f(x) = x²</span>, from <span class="m">x = 3</span>, stepsize <span class="m">η = 0.25</span>.</h2>
+    <svg class="plot" id="o-plot" viewBox="0 0 640 260" role="img" aria-label="Parabola f = x squared; gradient descent from x = 3 halves x at every step: 3, 1.5, 0.75, 0.375, and on to the minimum at 0."></svg>
+    <div class="player" id="o-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div style="overflow-x:auto"><table class="log" id="o-log" aria-label="Gradient descent iterates"></table></div>
+  </section>
+
+  <!-- 1 · Stepsize (slides 7, 10–11, 21) -->
+  <section class="stage" id="stage-1" role="tabpanel" aria-labelledby="tab-1" data-tone="step" hidden>
+    <p class="kicker">1 · Stepsize</p>
+    <h2 tabindex="-1">Warmup: <span class="m">f(x) = 2x²</span>, from <span class="m">x = 2</span>, stepsize <span class="m" id="s-eta">0.55</span>.</h2>
+    <div class="explain"><p><b>The idea</b>Simple, natural iterative algorithm: at each step, move in the direction of (negative) gradient. Amount depends on stepsize <span class="m">η</span> (positive). Intuition: for small <span class="m">η</span>, the Taylor expansion gives <span class="m">f(x − η∇f) ≈ f(x) − η‖∇f‖²</span>; thus, with a small GD step the function locally decreases.</p><p><b>The example</b>Quadratic functions, <span class="m">f(x) = ½ax²</span>: the gradient is <span class="m">ax</span>, so GD gives <span class="m">x<sub>k+1</sub> = (1 − ηa)x<sub>k</sub></span>. A linear scalar iteration of the form <span class="m">x<sub>k+1</sub> = r x<sub>k</sub></span> converges whenever <span class="m">|r| &lt; 1</span>. Here <span class="m">a = 4</span>: what happens if <span class="m">η</span> is close to, or above, <span class="m">2/a</span>?</p></div>
+    <svg class="plot" id="s-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="s-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="s-calc"><h3 id="s-calh">The issue</h3><p class="why" id="s-why"></p><ol id="s-rule"></ol><div class="vals" id="s-now"></div></div>
+    <div class="act"><button type="button" class="go" id="s-go">Stepsize below 2/L<small>η = 0.4</small></button><button type="button" class="again" id="s-again" hidden>Stepsize 0.55 again</button></div>
+  </section>
+
+  <!-- 2 · Stationary (slides 9, 12; notes) -->
+  <section class="stage" id="stage-2" role="tabpanel" aria-labelledby="tab-2" data-tone="stat" hidden>
+    <p class="kicker">2 · Stationary</p>
+    <h2 tabindex="-1">What can we say in general? A nonconvex function, from <span class="m">x = 1.6</span>, stepsize <span class="m"><span id="t-eta">0.7</span></span>.</h2>
+    <div class="explain"><p><b>The idea</b>Slide 9’s first questions: does GD converge at all? Convergence to a stationary point (i.e., zero gradient)? To a local minimum? To a global minimum? This step answers the first two for a (possibly nonconvex) function. The only assumption is a “Lipschitz gradient”, <span class="m">‖∇f(x) − ∇f(y)‖ ≤ L‖x − y‖</span>: an upper bound on the curvature (“smooth”). In one dimension, <span class="m">|f″| ≤ L</span>.</p><p><b>The example</b><span class="m">f(x) = x⁴/4 − x² + 0.3x</span>, which is not convex. On the plotted range <span class="m">|f″| ≤ 11.3</span>, so <span class="m">L = 11.3</span>. First, a stepsize chosen without looking at <span class="m">L</span>: <span class="m">η = 0.7</span>, far above <span class="m">2/L = 0.18</span>. Watch the lower panel: does the gradient go to zero?</p></div>
+    <svg class="plot" id="t-plot" viewBox="0 0 640 260" role="img"></svg>
+    <svg class="plot" id="t-grad" viewBox="0 0 640 170" role="img"></svg>
+    <div class="player" id="t-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="t-calc"><h3 id="t-calh">The issue</h3><p class="why" id="t-why"></p><ol id="t-rule"></ol><div class="vals" id="t-now"></div></div>
+    <div class="act"><button type="button" class="go" id="t-go">Stepsize 1/L<small>Lipschitz gradient, L = 11.3</small></button><button type="button" class="again" id="t-again" hidden>Stepsize 0.7 again</button></div>
+  </section>
+
+  <!-- 3 · Zig-zag (slides 13–14) -->
+  <section class="stage" id="stage-3" role="tabpanel" aria-labelledby="tab-3" data-tone="zig" hidden>
+    <p class="kicker">3 · Zig-zag</p>
+    <h2 tabindex="-1">GD and condition number: <span class="m">f = ½(x² + 10y²)</span>, optimal stepsize.</h2>
+    <div class="explain"><p><b>The idea</b>Even for quadratic functions, things get interesting. The geometry of the level sets is important! For <span class="m">f(x) = ½xᵀAx</span>, with <span class="m">A</span> a symmetric PD matrix, the condition number <span class="m">Q = L/μ</span> is the ratio of the largest and smallest eigenvalues of <span class="m">A</span>; it describes the geometry of the level sets.</p><p><b>The example</b><span class="m">A = diag(1, 10)</span>: <span class="m">μ = 1</span>, <span class="m">L = 10</span>, <span class="m">Q = 10</span>, so the level sets are long, thin ellipses. The gradient is orthogonal to the level sets, so it points across the valley rather than towards the minimum. Even at the optimal stepsize <span class="m">2/(L + μ)</span>, each step overshoots across the valley.</p></div>
+    <div class="pair" id="z-pair">
+      <figure><svg class="plot" id="z-plot" viewBox="0 0 400 200" role="img"></svg><figcaption id="z-cap1"></figcaption></figure>
+      <figure id="z-fig2" hidden><svg class="plot" id="z-plot2" viewBox="0 0 400 200" role="img"></svg><figcaption>Q = 1: one step</figcaption></figure>
+    </div>
+    <div class="player" id="z-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="z-calc"><h3 id="z-calh">The issue</h3><p class="why" id="z-why"></p><ol id="z-rule"></ol><div class="vals" id="z-now"></div></div>
+    <div class="act"><button type="button" class="go" id="z-go">Compare with Q = 1<small>condition number Q = L/μ</small></button><button type="button" class="again" id="z-again" hidden>Hide Q = 1</button></div>
+  </section>
+
+  <!-- 4 · Convexity (slides 15–19) -->
+  <section class="stage" id="stage-4" role="tabpanel" aria-labelledby="tab-4" data-tone="cvx" hidden>
+    <p class="kicker">4 · Convexity</p>
+    <h2 tabindex="-1" id="c-h2">GD stopped at <span class="m">x = 1.33</span>. Global minimum?</h2>
+    <div class="explain"><p><b>The idea</b>We’ve seen that basic GD, under mild assumptions, makes the gradient asymptotically vanish, thus we (eventually) converge to a stationary point. Great, but we typically need more: convergence to an actual minimum (local or global), and guarantees on function value. The stationary point may or may not be a local or global minimum.</p><p><b>The example</b>The same function as step 2, now on both dips. GD stopped at the right dip; the left dip is lower. For this, we often need additional conditions. Particularly nice and important: convexity.</p></div>
+    <svg class="plot" id="c-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="c-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="c-calc"><h3 id="c-calh">The issue</h3><p class="why" id="c-why"></p><ol id="c-rule"></ol><div class="vals" id="c-now"></div></div>
+    <div class="act"><button type="button" class="go" id="c-go">Convex function<small>function is below the chord</small></button><button type="button" class="again" id="c-again" hidden>Nonconvex function again</button></div>
+  </section>
+
+  <!-- 5 · Strongly convex (slides 20–21) -->
+  <section class="stage" id="stage-5" role="tabpanel" aria-labelledby="tab-5" data-tone="strong" hidden>
+    <p class="kicker">5 · Strongly convex</p>
+    <h2 tabindex="-1" id="r-h2">Smooth functions: rate <span class="m">1/k</span> (slow).</h2>
+    <div class="explain"><p><b>The idea</b>For convex functions, local minima are always global minima, and we can quantify how many iterations it takes to achieve a given small error. Two main settings: smooth functions (only upper bound on curvature, <span class="m">f″ ≤ L</span>), and smooth and strongly convex functions (upper and lower bounds, <span class="m">μ ≤ f″ ≤ L</span>).</p><p><b>The example</b><span class="m">f(x) = x⁴/4</span> is convex with <span class="m">f″ = 3x² ≤ 12 = L</span> on <span class="m">[−2, 2]</span>, but <span class="m">f″ = 0</span> at the minimum: no lower bound. Near the minimum the function is flat, so the gradient, and each step, shrinks with it. Rate <span class="m">1/k</span> is slow: for <span class="m">ε = 10⁻⁶</span>, about <span class="m">10⁶</span> iterations.</p></div>
+    <svg class="plot" id="r-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="r-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="r-calc"><h3 id="r-calh">The issue</h3><p class="why" id="r-why"></p><ol id="r-rule"></ol><div class="vals" id="r-now"></div></div>
+    <div class="act"><button type="button" class="go" id="r-go">Add x²/2 to f<small>upper and lower bounds on curvature</small></button><button type="button" class="again" id="r-again" hidden>f(x) = x⁴/4 again</button></div>
+  </section>
+
+  <div class="pager"><button type="button" id="prev">←<span class="wide"> Previous</span></button><span class="pcount" id="pcount">1 of 6</span><button type="button" id="next"><span class="wide" id="next-label">Next: Stationary </span>→</button></div>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id)};
+  var NS="http://www.w3.org/2000/svg";
+  var REDUCED=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+  function txt(s,x,y,cls,parent,anchor){var t=el("text",{x:x,y:y,"text-anchor":anchor||"middle"},parent);if(cls)t.setAttribute("class",cls);t.textContent=s;return t}
+  function fmt(v,d){return (v<0?"−":"")+Math.abs(v).toFixed(d)}
+  function par(v,d){return v<0?"("+fmt(v,d)+")":fmt(v,d)}
+  function sub(k){return String(k).replace(/[0-9]/g,function(d){return "₀₁₂₃₄₅₆₇₈₉"[d]})}
+  function verdict(){}  /* no end-of-run line (user, 2026-12-18): the issue/solution box and the readouts carry the result */
+  function clearVerdict(){}
+  var TEXT={"s": ["Stepsize too large: faster, but iterates may oscillate or diverge. Each step multiplies <span class=\"m\">x</span> by <span class=\"m\">1 − ηa</span>; with <span class=\"m\">η = 0.55</span> that factor is <span class=\"m\">−1.2</span>, so every step overshoots the minimum by more than the last.", "For what values of the (constant) stepsize does this scalar iteration converge? Each step multiplies <span class=\"m\">x</span> by <span class=\"m\">1 − ηa</span>, with <span class=\"m\">a = 4</span>. For the iteration to converge we need <span class=\"m\">|1 − ηa| &lt; 1</span>, i.e., <span class=\"m\">0 &lt; η &lt; 2/a = 0.5</span>. At <span class=\"m\">η = 0.4</span> the factor is <span class=\"m\">−0.6</span>: the iterates still oscillate, but converge."], "t": ["A stepsize chosen without looking at <span class=\"m\">L</span> comes with no guarantee: <span class=\"m\">f</span> goes up on some steps, the iterates bounce, and the gradient does not go to zero.", "Under right assumptions, GD works. It drives the gradient to zero! With a Lipschitz gradient and stepsize <span class=\"m\">1/L</span>, the gradient goes to zero, i.e., we converge to a stationary point. The stationary point may or may not be a local or global minimum: here GD stops at the local minimum <span class=\"m\">x = 1.33</span>, and step 4 asks whether that is enough."], "z": ["When the condition number is large, the (negative) gradient does not point towards the minimum, so there is a “zig-zag” effect that slows convergence. Here <span class=\"m\">Q = 10</span>: each step crosses the valley.", "Condition number <span class=\"m\">Q = L/μ</span> crucially affects rate. With <span class=\"m\">Q = 1</span> the level sets are circles, so the (negative) gradient points towards the minimum, and GD at stepsize <span class=\"m\">2/(L + μ)</span> reaches it in one step."], "c": ["The gradient is zero at <span class=\"m\">x = 1.33</span>, so GD stops there: every step moves by <span class=\"m\">η × 0</span>. But the left dip is lower. The stationary point may or may not be a local or global minimum, and gradient information at <span class=\"m\">x = 1.33</span> cannot tell which.", "Convex functions are much nicer! Every stationary point is a global minimum. For convex functions, local minima are always global minima. Thus, gradient descent converges to a global optimum!"], "r": ["Smooth functions have only an upper bound on curvature, and GD converges in function value at “rate <span class=\"m\">1/k</span>” (slow). Here <span class=\"m\">f″ = 3x²</span> is 0 at the minimum, so near it the steps shrink with the gradient.", "Smooth and strongly convex: need upper AND lower bounds on curvature, <span class=\"m\">μ ≤ f″ ≤ L</span>. With constant stepsize <span class=\"m\">2/(L + μ)</span>, GD converges at “linear rate” (much faster): each step multiplies the distance to the minimum by at most <span class=\"m\">(Q − 1)/(Q + 1)</span>. Condition number <span class=\"m\">Q = L/μ</span> crucially affects rate in the strongly convex case."]};
+  /* the box under each run: "The issue" before the button, "The solution" after it; the text shows at once, the verdict when the run ends */
+  function swapButtons(p,good){$(p+"-go").hidden=good;$(p+"-again").hidden=!good;$(p+"-calh").textContent=good?"The solution":"The issue";$(p+"-why").innerHTML=TEXT[p][good?1:0]}
+  /* all values of a run, shown at once in the box (user, 2026-12-18: no per-iterate line) */
+  function vals(p,head,rows,cls){var h="<table><tr>"+head.map(function(c){return "<th>"+c+"</th>"}).join("")+"</tr>";
+    rows.forEach(function(r){h+="<tr>"+r.map(function(c,i){return "<td"+(cls&&cls[i]?" class='"+cls[i]+"'":"")+">"+c+"</td>"}).join("")+"</tr>"});$(p+"-now").innerHTML=h+"</table>"}
+  function rule(p,lines){$(p+"-rule").innerHTML=lines.map(function(l){return "<li>"+l+"</li>"}).join("")}
+
+  /* Player: frames 0..n. render(k) draws iterates 0..k; finish() writes the verdict once the last frame is shown.
+     prefers-reduced-motion: no timer; the run is drawn complete, and Step/Replay walk it by hand. */
+  function Player(p){
+    var box=$(p+"-player"),bPlay=box.querySelector('[data-act="play"]'),bStep=box.querySelector('[data-act="step"]'),bRe=box.querySelector('[data-act="replay"]'),pk=box.querySelector(".pk");
+    var me={n:0,k:0,timer:null,render:null,finish:null,delay:null,played:false,ended:false};
+    function label(){pk.textContent=me.n?"step "+me.k+" of "+me.n:"";bPlay.textContent=me.timer?"Pause":"Play";bPlay.setAttribute("aria-pressed",me.timer?"true":"false");
+      bPlay.disabled=me.k>=me.n&&!me.timer;bStep.disabled=me.k>=me.n}
+    function stop(){if(me.timer){clearTimeout(me.timer);me.timer=null}label()}
+    function go(k){me.k=k;me.render(k);if(k>=me.n&&!me.ended){me.ended=true;stop();me.finish()}label()}
+    function tick(){if(me.k>=me.n){stop();return}go(me.k+1);if(me.k<me.n)me.timer=setTimeout(tick,me.delay(me.k));else stop()}
+    me.play=function(){if(REDUCED){go(me.n);return}if(me.timer)return;if(me.k>=me.n)return;me.played=true;me.timer=setTimeout(tick,me.delay(me.k));label()};
+    me.pause=stop;
+    me.load=function(n,render,finish,delay,autoplay){stop();me.n=n;me.render=render;me.finish=finish;me.delay=delay||function(){return 600};me.ended=false;box.hidden=n===0;
+      if(REDUCED||n===0){go(n);return}
+      go(0);if(autoplay)me.play()};
+    bPlay.addEventListener("click",function(){if(me.timer)stop();else me.play()});
+    bStep.addEventListener("click",function(){stop();if(me.k<me.n)go(me.k+1)});
+    bRe.addEventListener("click",function(){stop();me.ended=false;go(0);if(!REDUCED)me.play()});
+    return me;
+  }
+  var players={o:Player("o"),s:Player("s"),t:Player("t"),z:Player("z"),c:Player("c"),r:Player("r")};
+  var order=["o","s","t","z","c","r"],cur=0;
+  function visible(p){return order[cur]===p}
+
+  /* 1-D plot: f on [x0,x1] x [y0,y1], with GD iterates 0..upto drawn as numbered arrows along the curve */
+  function plot1d(svg,f,X,Y,opt){
+    svg.replaceChildren();
+    var W=640,H=260,pl=36,pr=14,pt=14,pb=26;
+    var sx=function(x){return pl+(x-X[0])/(X[1]-X[0])*(W-pl-pr)};
+    var sy=function(y){return pt+(Y[1]-y)/(Y[1]-Y[0])*(H-pt-pb)};
+    el("line",{x1:pl,y1:sy(0),x2:W-pr,y2:sy(0),class:"axis"},svg);
+    for(var t=Math.ceil(X[0]);t<=X[1];t++){txt(String(t).replace("-","−"),sx(t),H-8,"",svg)}
+    var d="";for(var i=0;i<=300;i++){var x=X[0]+(X[1]-X[0])*i/300,y=f(x);y=Math.max(Y[0]-5,Math.min(Y[1]+5,y));d+=(i?"L":"M")+sx(x).toFixed(1)+" "+sy(y).toFixed(1)}
+    el("path",{d:d,class:"fn"+(opt.ghost?" ghost":"")},svg);
+    if(opt.extra)opt.extra(svg,sx,sy);
+    var pts=opt.path||[],cls=opt.good?"good":"bad",upto=opt.upto==null?pts.length-1:Math.min(opt.upto,pts.length-1);
+    var mid=svg.id+"-arr-"+cls,defs=el("defs",{},svg),mk=el("marker",{id:mid,viewBox:"0 0 10 10",refX:"9",refY:"5",markerWidth:"7",markerHeight:"7",orient:"auto-start-reverse"},defs);
+    el("path",{d:"M0 0L10 5L0 10z",class:"head "+cls},mk);
+    var inView=function(x){return x>=X[0]&&x<=X[1]&&f(x)<=Y[1]};
+    var nArrows=Math.min(upto,opt.arrows||pts.length-1);
+    for(var k=0;k<nArrows;k++){var a=pts[k],b=pts[k+1];if(!inView(a)||!inView(b))break;
+      var x1=sx(a),y1=sy(f(a)),x2=sx(b),y2=sy(f(b)),L=Math.hypot(x2-x1,y2-y1);if(L<9)continue;
+      var ux=(x2-x1)/L,uy=(y2-y1)/L;
+      el("line",{x1:(x1+ux*6).toFixed(1),y1:(y1+uy*6).toFixed(1),x2:(x2-ux*6).toFixed(1),y2:(y2-uy*6).toFixed(1),class:"path "+cls,"marker-end":"url(#"+mid+")"},svg)}
+    for(var q=0;q<=upto;q++){var xq=pts[q];if(!inView(xq))continue;el("circle",{cx:sx(xq),cy:sy(f(xq)),r:q===0?5:3.6,class:"pt "+cls},svg)}
+    var nLab=Math.min(upto+1,opt.labels||0);
+    /* labels sit off the curve, along its normal on the outer (lower) side, so neither the curve nor the arrows cover them */
+    for(var j=0;j<nLab;j++){var xj=pts[j];if(!inView(xj))break;
+      var h=(X[1]-X[0])/2000,slope=(sy(f(xj+h))-sy(f(xj-h)))/(sx(xj+h)-sx(xj-h)),nn=Math.hypot(1,slope),nx=-slope/nn,ny=1/nn;
+      var lx=sx(xj)+nx*(j===0?24:17),ly=sy(f(xj))+ny*(j===0?24:17)+4;
+      txt(j===0?"start":String(j),lx.toFixed(1),ly.toFixed(1),"num "+cls,svg,"middle")}
+    if(pts.length&&upto>0&&inView(pts[upto]))el("circle",{cx:sx(pts[upto]),cy:sy(f(pts[upto])),r:8.5,class:"cur "+cls},svg);
+    /* top centre: inside the bowl and above the arrows, clear of the curve */
+    if(opt.offRight&&pts.length&&!inView(pts[upto]))txt(opt.offRight,(pl+W-pr)/2,pt+12,"lbl note "+cls,svg,"middle");
+    if(opt.mark)opt.mark(svg,sx,sy);
+  }
+  function run(g,x0,eta,n){var p=[x0],x=x0;for(var k=0;k<n;k++){x=x-eta*g(x);p.push(x);if(Math.abs(x)>1e6)break}return p}
+
+  /* 0 · Overview: f = x^2 from 3 at eta = 0.25: x_{k+1} = x_k − 0.25 · 2x_k = x_k/2 */
+  function overviewDraw(){
+    var fo=function(x){return x*x},go=function(x){return 2*x},p=run(go,3,0.25,8);
+    var h="<tr><th>k</th><th>x<sub>k</sub></th><th>f′(x<sub>k</sub>) = 2x<sub>k</sub></th><th>η f′(x<sub>k</sub>)</th><th>x<sub>k+1</sub> = x<sub>k</sub> − η f′(x<sub>k</sub>)</th><th>f(x<sub>k</sub>)</th></tr>";
+    p.slice(0,8).forEach(function(x,k){h+="<tr><td>"+k+"</td><td>"+x.toFixed(4)+"</td><td>"+go(x).toFixed(4)+"</td><td>"+(0.25*go(x)).toFixed(4)+"</td><td class='b'>"+p[k+1].toFixed(4)+"</td><td>"+fo(x).toFixed(4)+"</td></tr>"});
+    $("o-log").innerHTML=h;
+    players.o.load(8,function(k){plot1d($("o-plot"),fo,[-3.5,3.5],[0,10.5],{path:p,upto:k,good:true,labels:4,arrows:8})},function(){},function(k){return 700},false);
+  }
+
+  /* 1 · Stepsize: f = 2x^2 = (1/2) a x^2 with a = 4 = L (slide 11) */
+  var f1=function(x){return 2*x*x},g1=function(x){return 4*x};
+  function stepDraw(good,auto){
+    var eta=good?0.4:0.55,p=run(g1,2,eta,good?8:6),r=1-eta*4;
+    $("s-eta").textContent=String(eta);swapButtons("s",good);clearVerdict("s");
+    rule("s",["f(x) = ½ a x², a = f'' = 4 = L","x<sub>k+1</sub> = (1 − ηa) x<sub>k</sub>","converge: |1 − ηa| &lt; 1, i.e., η &lt; 2/a = 0.5",
+      "η = "+eta+": 1 − "+eta+" × 4 = "+fmt(r,1)+(good?", |"+fmt(r,1)+"| &lt; 1":", |"+fmt(r,1)+"| &gt; 1")]);
+    $("s-plot").setAttribute("aria-label","Parabola f = 2x squared with gradient descent iterates "+p.slice(0,5).map(function(v){return fmt(v,2)}).join(", "));
+    vals("s",["k","x<sub>k</sub>","f(x<sub>k</sub>) = 2x<sub>k</sub>²"],p.map(function(x,k){return [k,fmt(x,3),fmt(f1(x),3)]}),[0,good?"b":"x",0]);
+    var n=good?6:6;
+    players.s.load(n,function(k){
+      plot1d($("s-plot"),f1,[-5.4,5.4],[0,54],{path:p,upto:k,good:good,labels:good?4:6,arrows:good?6:5,offRight:good?"":"step 6 lands at x = 5.97, off the plot"});
+    },function(){
+      if(good){verdict("s-verdict","fixed","Stepsize 0.4: the iterates oscillate, but converge. Each step multiplies x by 1 − 0.4 × 4 = −0.6.")}
+      else verdict("s-verdict","problem","Stepsize 0.55: the iterates diverge. Each step multiplies x by 1 − 0.55 × 4 = −1.2.");
+    },function(){return 750},auto);
+  }
+  $("s-go").addEventListener("click",function(){stepDraw(true,true)});$("s-again").addEventListener("click",function(){stepDraw(false,true);$("s-go").focus()});
+
+  /* 2 · Stationary: f = x^4/4 − x^2 + 0.3x; stationary points −1.484 (global min), 0.152 (max), 1.332 (local min);
+     f'' = 3x^2 − 2, max |f''| on [0, 2.1] = 11.23, so L = 11.3 bounds it */
+  var f2=function(x){return x*x*x*x/4-x*x+0.3*x},g2=function(x){return x*x*x-2*x+0.3};
+  var XMIN=-1.484,XLOC=1.332;
+  var FSTAR=-1.4350,L2=11.3;
+  function gradPanel(svg,p,upto,good){
+    svg.replaceChildren();
+    var W=640,H=170,pl=56,pr=14,pt=22,pb=30,n=p.length-1,lo=-7,hi=1;
+    var sx=function(k){return pl+k/n*(W-pl-pr)},sy=function(v){var l=Math.log10(Math.max(v,1e-7));return pt+(hi-l)/(hi-lo)*(H-pt-pb)};
+    [1,1e-2,1e-4,1e-6].forEach(function(v,i){el("line",{x1:pl,y1:sy(v),x2:W-pr,y2:sy(v),class:"axis",opacity:.35},svg);txt(["1","10⁻²","10⁻⁴","10⁻⁶"][i],pl-6,sy(v)+4,"",svg,"end")});
+    [0,Math.round(n/2),n].forEach(function(k,i){txt((i===1?"step ":"")+k,sx(k),H-12,"",svg,i===2?"end":"middle")});
+    txt("|f′(xₖ)|, log scale",pl,pt-8,"lbl",svg,"start");
+    var e="";for(var j=0;j<=upto;j++){e+=(j?"L":"M")+sx(j).toFixed(1)+" "+sy(Math.abs(g2(p[j]))).toFixed(1)}
+    el("path",{d:e,fill:"none",class:"path "+(good?"good":"bad"),"stroke-width":2.2},svg);
+    el("circle",{cx:sx(upto),cy:sy(Math.abs(g2(p[upto]))),r:4.5,class:"pt "+(good?"good":"bad")},svg);
+  }
+  function statDraw(good,auto){
+    var eta=good?1/L2:0.7,p=run(g2,1.6,eta,good?40:24),last=p[p.length-1],etaS=good?"0.088":"0.7";
+    $("t-eta").textContent=good?"1/L = 1/11.3":"0.7";swapButtons("t",good);clearVerdict("t");
+    rule("t",["f″ = 3x² − 2: |f″| ≤ 11.23 on [0, 2.1], so L = 11.3",
+      good?"η = 1/L = 1/11.3 = 0.088":"η = 0.7 &gt; 2/L = 0.18: no guarantee",
+      good?"each step lowers f by at least |f′(xₖ)|²/(2L)":"f can go up, and the iterates can bounce",
+      good?"so the gradient goes to zero":"does |f′(xₖ)| go to zero?"]);
+    $("t-plot").setAttribute("aria-label","Nonconvex curve; gradient descent from x = 1.6 "+(good?"descends to x = 1.33 and stops":"bounces between x = 1.03 and x = 1.50"));
+    $("t-grad").setAttribute("aria-label",good?"Size of the gradient at each step, log scale: falls from 1.2 to 5×10⁻⁷ in 40 steps.":"Size of the gradient at each step, log scale: dips to 0.07 at step 2, then grows and stays at 0.66.");
+    var up=0;for(var i=1;i<p.length;i++)if(f2(p[i])>f2(p[i-1])+1e-12)up++;
+    var KT=good?[0,1,2,3,5,10,15,20,30,40]:[0,1,2,3,4,6,8,12,16,20,24];
+    vals("t",["k","x<sub>k</sub>","f(x<sub>k</sub>)","|f′(x<sub>k</sub>)|"],KT.map(function(k){var r=[k,fmt(p[k],3),fmt(f2(p[k]),3),sci(Math.abs(g2(p[k])))];return r}),[0,0,0,good?"b":"x"]);
+    var n=p.length-1;
+    players.t.load(n,function(k){
+      plot1d($("t-plot"),f2,[0,2.1],[-0.8,1.2],{path:p,upto:k,good:good,labels:good?3:4,arrows:good?10:8,mark:function(svg,sx,sy){
+        if(good&&k===n){txt("stationary point: f′ = 0",sx(XLOC),sy(f2(XLOC))-18,"lbl good",svg)}}});
+      gradPanel($("t-grad"),p,k,good);
+    },function(){
+      if(good)verdict("t-verdict","fixed","Stepsize 1/L: f goes down every step and the gradient goes to zero, from 1.2 to "+sci(Math.abs(g2(last)))+" in 40 steps. GD converges to a stationary point, x = 1.33.");
+      else verdict("t-verdict","problem","Stepsize 0.7: the gradient does not go to zero. It settles at 0.66 while the iterates bounce between 1.03 and 1.50, and f goes up on "+up+" of 24 steps.");
+    },function(k){return k<10?520:140},auto);
+  }
+  $("t-go").addEventListener("click",function(){statDraw(true,true)});$("t-again").addEventListener("click",function(){statDraw(false,true);$("t-go").focus()});
+
+  /* 3 · Zig-zag: f = 1/2(x^2 + k y^2), best fixed step 2/(L + mu) */
+  function contour(svg,kap,path,good,label,upto){
+    svg.replaceChildren();
+    var W=400,H=200,cx=W/2,cy=H/2,s=17,m=upto==null?path.length-1:Math.min(upto,path.length-1);
+    for(var c=1;c<=6;c++){var r=c*1.9;el("ellipse",{cx:cx,cy:cy,rx:r*s,ry:r*s/Math.sqrt(kap),class:"ring"},svg)}
+    el("circle",{cx:cx,cy:cy,r:3.5,class:"star"},svg);
+    var d="";for(var i=0;i<=m;i++){var q=path[i];d+=(i?"L":"M")+(cx+q[0]*s).toFixed(1)+" "+(cy-q[1]*s).toFixed(1)}
+    el("path",{d:d,class:"path "+(good?"good":"bad")},svg);
+    for(var j=0;j<=m;j++){var w=path[j];el("circle",{cx:cx+w[0]*s,cy:cy-w[1]*s,r:j===0?4.5:2.8,class:"pt "+(good?"good":"bad")},svg)}
+    if(m>0)el("circle",{cx:cx+path[m][0]*s,cy:cy-path[m][1]*s,r:7,class:"cur "+(good?"good":"bad")},svg);
+    if(label)txt(label,10,H-10,"lbl "+(good?"good":"bad"),svg,"start");
+  }
+  function gdQuad(kap,x0,n){var L=Math.max(1,kap),mu=Math.min(1,kap),eta=2/(L+mu),p=[x0.slice()],x=x0.slice();
+    for(var k=0;k<n;k++){x=[x[0]-eta*x[0],x[1]-eta*kap*x[1]];p.push(x.slice());if(Math.hypot(x[0],x[1])<1e-9)break}return p}
+  var Z0=[10,1.5];
+  function zigDraw(good,auto){
+    var p=gdQuad(10,Z0,20),last=p[p.length-1],dist=Math.hypot(last[0],last[1]),q=good?gdQuad(1,Z0,1):null;
+    swapButtons("z",good);clearVerdict("z");$("z-fig2").hidden=!good;
+    rule("z",["f'' has eigenvalues μ = 1, L = 10; Q = L/μ = 10","optimal stepsize η = 2/(L + μ) = 2/11 = 0.18",
+      "x: × (1 − η·1) = 0.82; y: × (1 − η·10) = −0.82","y flips sign every step: zig-zag"].concat(good?["Q = 1: η = 2/2 = 1, factor 1 − 1 = 0"]:[]));
+    $("z-plot").setAttribute("aria-label","Elongated bowl; gradient descent zig-zags across the valley for 20 steps");
+    if(good)$("z-plot2").setAttribute("aria-label","Round bowl; gradient descent reaches the minimum in one step");
+    $("z-cap1").textContent="Q = 10: after 20 steps, "+dist.toFixed(2)+" from the minimum";
+    var KZ=[0,1,2,3,4,5,10,15,20].filter(function(k){return k<p.length});
+    vals("z",["k","x","y","distance, Q = 10"].concat(good?["distance, Q = 1"]:[]),KZ.map(function(k){var w=p[k],r=[k,fmt(w[0],2),fmt(w[1],2),Math.hypot(w[0],w[1]).toFixed(2)];if(good)r.push(k?"0.00":Math.hypot(Z0[0],Z0[1]).toFixed(2));return r}),[0,0,0,"x","b"]);
+    players.z.load(p.length-1,function(k){
+      contour($("z-plot"),10,p,false,good?"Q = 10":"",k);
+      if(good)contour($("z-plot2"),1,q,true,"Q = 1",Math.min(k,1));
+      var w=p[k];
+    },function(){
+      if(good){verdict("z-verdict","fixed","Q = L/μ = 10/1 = 10. With Q = 1, the gradient points towards the minimum, and GD reaches it in one step.")}
+      else verdict("z-verdict","problem","Zig-zag: after 20 steps, GD is "+dist.toFixed(2)+" from the minimum.");
+    },function(k){return k<6?600:260},auto);
+  }
+  $("z-go").addEventListener("click",function(){zigDraw(true,true)});$("z-again").addEventListener("click",function(){zigDraw(false,true);$("z-go").focus()});
+
+  /* 4 · Convexity: two dips vs f = log cosh x (convex, f'' = 1/cosh^2 x <= 1, L = 1), GD at 1/L from x = 4; bound L*d0^2/(2k) = 8/k */
+  var f4=function(x){return Math.log(Math.cosh(x))},g4=function(x){return Math.tanh(x)};
+  function cvxDraw(good,auto){
+    swapButtons("c",good);clearVerdict("c");
+    if(!good){
+      $("c-h2").innerHTML='GD stopped at <span class="m">x = 1.33</span>. Global minimum?';
+      rule("c",["f′(1.33) = 0: a stationary point, so every GD step stays put","f(1.33) = −0.59","f* = f(−1.48) = −1.43 in the other dip"]);
+      plot1d($("c-plot"),f2,[-2.2,2.2],[-1.7,1.9],{path:[XLOC],good:false,extra:function(svg,sx,sy){
+        el("line",{x1:sx(XMIN),y1:sy(f2(XMIN)),x2:sx(XLOC),y2:sy(f2(XLOC)),class:"chord"},svg);
+        txt("chord",sx(0.15),sy(-0.84)+18,"lbl bad",svg)},mark:function(svg,sx,sy){
+        el("circle",{cx:sx(XMIN),cy:sy(f2(XMIN)),r:4,class:"star"},svg);txt("f* = −1.43",sx(XMIN),sy(f2(XMIN))+20,"",svg);
+        txt("gradient 0, f = −0.59",sx(XLOC),sy(f2(XLOC))+22,"lbl bad",svg)}});
+      $("c-plot").setAttribute("aria-label","Curve with two dips; the curve rises above the chord joining them; GD stopped in the higher dip");
+      vals("c",["point","x","f(x)","f′(x)"],[["GD stops",XLOC.toFixed(3),f2(XLOC).toFixed(3),"0"],["global minimum",XMIN.toFixed(3),f2(XMIN).toFixed(3),"0"]],[0,0,0,0]);
+      players.c.load(0,function(){},function(){verdict("c-verdict","problem","Gradient zero, but f is 0.85 above the global minimum. Not convex: the function is above the chord.")});return}
+    $("c-h2").innerHTML='Convex: <span class="m">f(x) = log cosh x</span>, from <span class="m">x = 4</span>, stepsize <span class="m">1/L</span>.';
+    $("c-calc").hidden=false;
+    rule("c",["f″ = 1/cosh² x ≥ 0: nonnegative curvature, convex","f″ ≤ 1, so L = 1; stepsize 1/L = 1","one stationary point, x* = 0: the global minimum"]);
+    var p=run(g4,4,1,8);
+    $("c-plot").setAttribute("aria-label","Convex curve log cosh x; gradient descent from 4 reaches the minimum at 0");
+    vals("c",["k","x<sub>k</sub>","f(x<sub>k</sub>) − f*"],[0,1,2,3,4,5].map(function(k){return [k,p[k].toFixed(4),sci(f4(p[k]))]}),[0,0,"b"]);
+    players.c.load(5,function(k){
+      plot1d($("c-plot"),f4,[-4.5,4.5],[-0.4,4.2],{path:p,upto:k,good:true,mark:function(svg,sx,sy){txt("f* = 0",sx(0),sy(0)+20,"lbl good",svg)}});
+    },function(){verdict("c-verdict","fixed","Convex: the only stationary point is the global minimum, and GD reaches it: f − f* = "+f4(p[5]).toFixed(4)+" after 5 steps.")},
+    function(){return 800},auto);
+  }
+  $("c-go").addEventListener("click",function(){cvxDraw(true,true)});$("c-again").addEventListener("click",function(){cvxDraw(false,true);$("c-go").focus()});
+
+  /* 5 · Strongly convex: f = x^4/4 (f'' = 3x^2, only an upper bound, L = 12 on [-2, 2]) vs
+         f = x^4/4 + x^2/2 (1 <= f'' <= 13, mu = 1, L = 13). GD from x = 2 at 1/L = 1/12 (slide 19) and at 2/(L + mu) = 1/7 (slide 20). x_{k+1} = x(1 - (x^2 + 1)/7), factor in [2/7, 6/7]. */
+  var f5a=function(x){return x*x*x*x/4},g5a=function(x){return x*x*x};
+  var f5b=function(x){return x*x*x*x/4+x*x/2},g5b=function(x){return x*x*x+x};
+  var A5=run(g5a,2,1/12,80),B5=run(g5b,2,1/7,80);
+  function sci(v){if(v>=0.01)return v.toFixed(3);var e=Math.floor(Math.log10(v)),m=v/Math.pow(10,e);return m.toFixed(1)+"×10"+String(e).replace("-","⁻").replace(/[0-9]/g,function(d){return "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]})}
+  function rateDraw(good,auto){
+    var f=good?f5b:f5a,p=good?B5:A5;swapButtons("r",good);clearVerdict("r");
+    $("r-h2").innerHTML=good?'Smooth and strongly convex: <span class="m">f(x) = x⁴/4 + x²/2</span>, from <span class="m">x = 2</span>, stepsize <span class="m">2/(L + μ) = 1/7</span>.'
+                            :'Smooth: <span class="m">f(x) = x⁴/4</span>, from <span class="m">x = 2</span>, stepsize <span class="m">1/L = 1/12</span>.';
+    rule("r",good?["f'' = 3x² + 1: 1 ≤ f'' ≤ 13 on [−2, 2]","μ = 1, L = 13, Q = L/μ = 13","stepsize 2/(L + μ) = 2/14 = 1/7","x<sub>k+1</sub> = x<sub>k</sub>(1 − (x<sub>k</sub>² + 1)/7) ≤ ((Q − 1)/(Q + 1)) x<sub>k</sub> = (6/7) x<sub>k</sub>","f(x<sub>k</sub>) ≤ (L/2) ((Q − 1)/(Q + 1))<sup>2k</sup> ‖x₀ − x*‖² = 26 (6/7)<sup>2k</sup>"]
+                  :["f'' = 3x² ≤ 12 on [−2, 2], so L = 12","lower bound: f'' = 0 at x = 0, μ = 0","stepsize 1/L = 1/12","x<sub>k+1</sub> = x<sub>k</sub>(1 − x<sub>k</sub>²/12): factor → 1 as x → 0"]);
+    $("r-plot").setAttribute("aria-label",good?"Strongly convex curve; gradient descent from 2 reaches the minimum quickly":"Flat-bottomed curve x to the fourth over 4; gradient descent from 2 crawls toward 0");
+    var KR=[0,1,2,3,5,10,20,40,80];
+    vals("r",["k","x<sub>k</sub>: only upper bound"].concat(good?["x<sub>k</sub>: upper and lower","≤ 2 (6/7)<sup>k</sup>"]:[]),KR.map(function(k){var r=[k,A5[k].toFixed(3)];if(good)r.push(sci(B5[k]),sci(2*Math.pow(6/7,k)));return r}),[0,good?0:"x","b",0]);
+    players.r.load(40,function(k){
+      plot1d($("r-plot"),f,[-0.6,2.3],[-0.4,6.4],{path:p.slice(0,41),upto:k,good:good,labels:3,arrows:8,mark:function(svg,sx,sy){
+        txt(good?"f'' ≥ 1 everywhere":"f'' = 0 at the minimum",sx(-0.55),sy(4.5),"lbl "+(good?"good":"bad"),svg,"start")}});
+    },function(){
+      if(good){verdict("r-verdict","fixed","Adding x²/2: f'' = 3x² + 1, so 1 ≤ f'' ≤ 13. Stepsize 2/(L + μ) = 1/7, Q = L/μ = 13. Each step multiplies x by at most (Q − 1)/(Q + 1) = 6/7. Linear rate: after 80 steps, x = "+sci(B5[80])+".")}
+      else verdict("r-verdict","problem","Only upper bound on curvature: f'' = 3x² is 0 at the minimum. Rate 1/k (slow): after 80 steps, x = "+A5[80].toFixed(2)+".");
+    },function(k){return k<8?520:110},auto);
+  }
+  $("r-go").addEventListener("click",function(){rateDraw(true,true)});$("r-again").addEventListener("click",function(){rateDraw(false,true);$("r-go").focus()});
+
+  /* navigation: a step's run plays the first time its tab is opened; leaving a tab pauses it */
+  var tabs=Array.from(document.querySelectorAll(".step")),panels=Array.from(document.querySelectorAll(".stage"));
+  var nextNames=["Stepsize","Stationary","Zig-zag","Convexity","Strongly convex",""];
+  function show(i,focus){var old=order[cur];if(old!==order[i])players[old].pause();cur=i;
+    tabs.forEach(function(t,n){t.setAttribute("aria-selected",String(n===i));t.tabIndex=n===i?0:-1});panels.forEach(function(p,n){p.hidden=n!==i});
+    $("prev").disabled=i===0;$("next").disabled=i===panels.length-1;$("next-label").textContent=nextNames[i]?"Next: "+nextNames[i]+" ":"";$("pcount").textContent=(i+1)+" of "+panels.length;
+    var pl=players[order[i]];if(!pl.played&&!pl.ended)pl.play();
+    if(focus)panels[i].querySelector("h2").focus()}
+  tabs.forEach(function(t,i){t.addEventListener("click",function(){show(i,false)});t.addEventListener("keydown",function(e){var j=null;if(e.key==="ArrowRight")j=(i+1)%tabs.length;if(e.key==="ArrowLeft")j=(i+tabs.length-1)%tabs.length;if(e.key==="Home")j=0;if(e.key==="End")j=tabs.length-1;if(j!==null){e.preventDefault();show(j,false);tabs[j].focus()}})});
+  $("prev").addEventListener("click",function(){show(cur-1,true)});$("next").addEventListener("click",function(){show(cur+1,true)});
+
+  overviewDraw();stepDraw(false,false);statDraw(false,false);zigDraw(false,false);cvxDraw(false,false);rateDraw(false,false);show(0,false);
+})();
+</script>
+</body>
+</html>
