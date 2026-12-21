@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuhn poker checks</title>
+<!--
+  Draft, 2026-12-21. The three paired checks for widget-kuhn-poker.html, as one JSInput activity (tier J in
+  novel-assessment/interaction-grading/MAP.md; JSInput is still unprobed on MIT Learn, Module X, X.4).
+    Player 2 in check 1's frames is Ace, the opponent in widget-kuhn-poker.html.
+    ?check=1  Find the fault: step through a hand, click the first frame that breaks the rules, say what was allowed.
+    ?check=2  Show a path, choose the update: four-card Kuhn, flip through four drawn sets, choose one.
+    ?check=3  Build the partition: group player 2's nodes into information sets under a new rule.
+    ?check=4  Behavioral (stop after 41:46): click the endings whose reach multiplies two of player 1's B numbers; one reach.
+    ?check=5  Sequence form (stop after 54:03): one change to B; click every S number it moves; one new S number.
+  The platform passes the learner's row in initial_state ({"check": n, "v": row}); ?v= does the same for preview.
+  This page holds no keys. getGrade returns the learner's answer; the OLX grader in
+  _workfiles/practice/drafts/m4_kuhn_check*.xml grades it. The variant block below is written by
+  _workfiles/practice/make_kuhn_checks.py; never hand-edit it.
+  jschannel comes from lib/jschannel/ (the copy Open edX loads, pinned; WP-18), and the platform calls getGrade,
+  getState and setState over it with scope JSInput (sop="false").
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--red:#A31F34;--p2:#1864ab;--focus:#1d5fb4;--iset:#d9dee2}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:60rem;margin:0 auto;padding:1rem}
+  p{margin:.4rem 0;max-width:70ch}
+  button,select{font:inherit}
+  button{min-height:44px;padding:.35rem .9rem;border-radius:.45rem;border:1px solid var(--red);background:#fff;color:var(--red);cursor:pointer}
+  button[aria-pressed=true],button[aria-checked=true]{background:var(--red);color:#fff}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.6rem 0}
+  .film{display:flex;flex-wrap:wrap;gap:.5rem;align-items:stretch;margin:.6rem 0}
+  .frame{display:flex;flex-direction:column;align-items:center;gap:.2rem;width:8.6rem;min-height:11rem;padding:.5rem;border:2px solid var(--line);border-radius:.6rem;background:#f6f4f4;color:var(--ink);text-align:center}
+  .frame[aria-pressed=true]{border-color:var(--red);background:#fbeef0;color:var(--ink);box-shadow:0 0 0 2px var(--red)}
+  .frame .n{font-size:.8rem;color:var(--mute)}
+  .frame .who{font-weight:700}
+  .frame .who.p1{color:var(--red)} .frame .who.p2{color:var(--p2)}
+  .frame .pot{font-variant-numeric:tabular-nums}
+  .mini{display:flex;gap:.3rem}
+  .mini span{display:inline-flex;align-items:center;justify-content:center;width:1.9rem;height:2.6rem;border:2px solid var(--ink);border-radius:.3rem;background:#fff;font:700 1.1rem/1 Georgia,serif}
+  .arrow{align-self:center;color:var(--mute)}
+  fieldset{border:1px solid var(--line);border-radius:.6rem;margin:.6rem 0;padding:.4rem .8rem .6rem}
+  legend{font-weight:600;padding:0 .3rem}
+  label.opt{display:flex;gap:.5rem;align-items:center;min-height:40px}
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:.7rem;background:#fff}
+  svg.tree{display:block;width:100%;height:auto}
+  .pen{min-width:44px}
+  table.groups{border-collapse:collapse;font-size:.95rem;margin:.4rem 0}
+  table.groups th,table.groups td{padding:.2rem .6rem;border-bottom:1px solid var(--line);text-align:left}
+  .preview{margin-top:1rem;padding:.6rem .9rem;border:1px dashed var(--mute);border-radius:.5rem;color:var(--mute);font-size:.9rem}
+  .node{cursor:pointer;outline:none}
+  .node:focus-visible .hit{stroke:var(--focus);stroke-width:3}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div id="app"></div>
+  <div class="preview" id="preview" hidden></div>
+</main>
+<script src="lib/jschannel/jschannel.js"></script>
+<script>
+var KuhnChecks = (function () {
+  /*VARIANTS*/const VARIANTS = {"1":[{"frames":[{"who":null,"move":"deal","pot":2,"cards":["Q","K"]},{"who":1,"move":"bets $1","pot":3},{"who":2,"move":"bets $1","pot":4}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["K","J"]},{"who":1,"move":"bets $1","pot":3},{"who":2,"move":"bets $1","pot":4}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["J","Q"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"bets $1","pot":3},{"who":1,"move":"bets $1","pot":4}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["K","Q"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"bets $1","pot":3},{"who":1,"move":"bets $1","pot":4}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["Q","J"]},{"who":1,"move":"bets $1","pot":3},{"who":2,"move":"checks","pot":3}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["J","K"]},{"who":1,"move":"bets $1","pot":3},{"who":2,"move":"checks","pot":3}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["Q","K"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"checks","pot":2},{"who":1,"move":"bets $1","pot":3}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["K","J"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"checks","pot":2},{"who":2,"move":"bets $1","pot":3}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["J","Q"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"folds","pot":2}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["K","Q"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"folds","pot":2}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["Q","J"]},{"who":2,"move":"checks","pot":2},{"who":1,"move":"bets $1","pot":3}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["J","K"]},{"who":2,"move":"bets $1","pot":3},{"who":1,"move":"calls $1","pot":4}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["Q","K"]},{"who":1,"move":"bets $1","pot":3},{"who":2,"move":"calls $1","pot":4},{"who":1,"move":"bets $1","pot":5}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["K","J"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"bets $1","pot":3},{"who":1,"move":"calls $1","pot":4},{"who":2,"move":"bets $1","pot":5}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["J","Q"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"bets $1","pot":3},{"who":1,"move":"checks","pot":3}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["K","Q"]},{"who":1,"move":"bets $1","pot":3},{"who":2,"move":"folds","pot":3},{"who":1,"move":"bets $1","pot":4}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["Q","J"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"checks","pot":2},{"who":1,"move":"checks","pot":2}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["J","K"]},{"who":1,"move":"checks","pot":2},{"who":2,"move":"bets $1","pot":3},{"who":2,"move":"bets $1","pot":4}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["K","J"]},{"who":1,"move":"checks","pot":2},{"who":1,"move":"bets $1","pot":3}]},{"frames":[{"who":null,"move":"deal","pot":2,"cards":["Q","K"]},{"who":1,"move":"bets $1","pot":3},{"who":2,"move":"calls $1","pot":4},{"who":2,"move":"bets $1","pot":5}]}],"2":[{"player":1,"hist":"cb","deal":"QK","opts":[["QA","QJ","QK"],["QA","QK"],["QK"],["AK","JK","QK"]]},{"player":1,"hist":"cb","deal":"QA","opts":[["QA","QK"],["QA"],["JA","KA","QA"],["QA","QJ","QK"]]},{"player":2,"hist":"b","deal":"KQ","opts":[["KQ"],["KA","KJ","KQ"],["AQ","JQ","KQ"],["AQ","KQ"]]},{"player":2,"hist":"b","deal":"AQ","opts":[["AJ","AK","AQ"],["AQ","JQ","KQ"],["AQ","KQ"],["AQ"]]},{"player":2,"hist":"c","deal":"JK","opts":[["AK","JK","QK"],["JK","QK"],["JK"],["JA","JK","JQ"]]},{"player":2,"hist":"c","deal":"QK","opts":[["JK","QK"],["QK"],["QA","QJ","QK"],["AK","JK","QK"]]}],"3":[{"text":"Whenever player 1 checks, they must turn their card face up."},{"text":"Whenever player 1 bets, they must turn their card face up."},{"text":"Before any move, the dealer announces whether player 1 holds the king."},{"text":"Before any move, the dealer announces whether player 1 holds the jack."}],"4":[{"card":"J","ending":"cbk","B":{"J::c":0.8,"J::b":0.2,"J:cb:f":0.8,"J:cb:k":0.2,"Q::c":0.1,"Q::b":0.9,"Q:cb:f":0.9,"Q:cb:k":0.1,"K::c":0.7,"K::b":0.3,"K:cb:f":0.6,"K:cb:k":0.4}},{"card":"Q","ending":"cbk","B":{"J::c":0.9,"J::b":0.1,"J:cb:f":0.7,"J:cb:k":0.3,"Q::c":0.7,"Q::b":0.3,"Q:cb:f":0.3,"Q:cb:k":0.7,"K::c":0.1,"K::b":0.9,"K:cb:f":0.2,"K:cb:k":0.8}},{"card":"K","ending":"cbk","B":{"J::c":0.8,"J::b":0.2,"J:cb:f":0.3,"J:cb:k":0.7,"Q::c":0.7,"Q::b":0.3,"Q:cb:f":0.9,"Q:cb:k":0.1,"K::c":0.5,"K::b":0.5,"K:cb:f":0.3,"K:cb:k":0.7}},{"card":"J","ending":"cbf","B":{"J::c":0.7,"J::b":0.3,"J:cb:f":0.2,"J:cb:k":0.8,"Q::c":0.1,"Q::b":0.9,"Q:cb:f":0.1,"Q:cb:k":0.9,"K::c":0.3,"K::b":0.7,"K:cb:f":0.1,"K:cb:k":0.9}},{"card":"Q","ending":"cbf","B":{"J::c":0.1,"J::b":0.9,"J:cb:f":0.2,"J:cb:k":0.8,"Q::c":0.8,"Q::b":0.2,"Q:cb:f":0.6,"Q:cb:k":0.4,"K::c":0.6,"K::b":0.4,"K:cb:f":0.9,"K:cb:k":0.1}},{"card":"K","ending":"cbf","B":{"J::c":0.8,"J::b":0.2,"J:cb:f":0.3,"J:cb:k":0.7,"Q::c":0.3,"Q::b":0.7,"Q:cb:f":0.2,"Q:cb:k":0.8,"K::c":0.6,"K::b":0.4,"K:cb:f":0.1,"K:cb:k":0.9}},{"card":"J","ending":"cbk","B":{"J::c":0.7,"J::b":0.3,"J:cb:f":0.2,"J:cb:k":0.8,"Q::c":0.6,"Q::b":0.4,"Q:cb:f":0.3,"Q:cb:k":0.7,"K::c":0.2,"K::b":0.8,"K:cb:f":0.3,"K:cb:k":0.7}},{"card":"Q","ending":"cbk","B":{"J::c":0.5,"J::b":0.5,"J:cb:f":0.2,"J:cb:k":0.8,"Q::c":0.9,"Q::b":0.1,"Q:cb:f":0.7,"Q:cb:k":0.3,"K::c":0.8,"K::b":0.2,"K:cb:f":0.1,"K:cb:k":0.9}},{"card":"K","ending":"cbk","B":{"J::c":0.3,"J::b":0.7,"J:cb:f":0.1,"J:cb:k":0.9,"Q::c":0.2,"Q::b":0.8,"Q:cb:f":0.2,"Q:cb:k":0.8,"K::c":0.3,"K::b":0.7,"K:cb:f":0.1,"K:cb:k":0.9}},{"card":"J","ending":"cbf","B":{"J::c":0.6,"J::b":0.4,"J:cb:f":0.2,"J:cb:k":0.8,"Q::c":0.9,"Q::b":0.1,"Q:cb:f":0.8,"Q:cb:k":0.2,"K::c":0.5,"K::b":0.5,"K:cb:f":0.8,"K:cb:k":0.2}},{"card":"Q","ending":"cbf","B":{"J::c":0.7,"J::b":0.3,"J:cb:f":0.4,"J:cb:k":0.6,"Q::c":0.7,"Q::b":0.3,"Q:cb:f":0.5,"Q:cb:k":0.5,"K::c":0.7,"K::b":0.3,"K:cb:f":0.6,"K:cb:k":0.4}},{"card":"K","ending":"cbf","B":{"J::c":0.7,"J::b":0.3,"J:cb:f":0.6,"J:cb:k":0.4,"Q::c":0.1,"Q::b":0.9,"Q:cb:f":0.3,"Q:cb:k":0.7,"K::c":0.9,"K::b":0.1,"K:cb:f":0.3,"K:cb:k":0.7}},{"card":"J","ending":"cbk","B":{"J::c":0.4,"J::b":0.6,"J:cb:f":0.1,"J:cb:k":0.9,"Q::c":0.4,"Q::b":0.6,"Q:cb:f":0.5,"Q:cb:k":0.5,"K::c":0.4,"K::b":0.6,"K:cb:f":0.6,"K:cb:k":0.4}},{"card":"Q","ending":"cbk","B":{"J::c":0.4,"J::b":0.6,"J:cb:f":0.4,"J:cb:k":0.6,"Q::c":0.7,"Q::b":0.3,"Q:cb:f":0.7,"Q:cb:k":0.3,"K::c":0.4,"K::b":0.6,"K:cb:f":0.1,"K:cb:k":0.9}},{"card":"K","ending":"cbk","B":{"J::c":0.5,"J::b":0.5,"J:cb:f":0.4,"J:cb:k":0.6,"Q::c":0.3,"Q::b":0.7,"Q:cb:f":0.8,"Q:cb:k":0.2,"K::c":0.7,"K::b":0.3,"K:cb:f":0.3,"K:cb:k":0.7}},{"card":"J","ending":"cbf","B":{"J::c":0.4,"J::b":0.6,"J:cb:f":0.7,"J:cb:k":0.3,"Q::c":0.7,"Q::b":0.3,"Q:cb:f":0.2,"Q:cb:k":0.8,"K::c":0.1,"K::b":0.9,"K:cb:f":0.3,"K:cb:k":0.7}},{"card":"Q","ending":"cbf","B":{"J::c":0.7,"J::b":0.3,"J:cb:f":0.2,"J:cb:k":0.8,"Q::c":0.6,"Q::b":0.4,"Q:cb:f":0.6,"Q:cb:k":0.4,"K::c":0.5,"K::b":0.5,"K:cb:f":0.9,"K:cb:k":0.1}},{"card":"K","ending":"cbf","B":{"J::c":0.3,"J::b":0.7,"J:cb:f":0.9,"J:cb:k":0.1,"Q::c":0.3,"Q::b":0.7,"Q:cb:f":0.4,"Q:cb:k":0.6,"K::c":0.4,"K::b":0.6,"K:cb:f":0.4,"K:cb:k":0.6}},{"card":"J","ending":"cbk","B":{"J::c":0.8,"J::b":0.2,"J:cb:f":0.6,"J:cb:k":0.4,"Q::c":0.3,"Q::b":0.7,"Q:cb:f":0.6,"Q:cb:k":0.4,"K::c":0.4,"K::b":0.6,"K:cb:f":0.1,"K:cb:k":0.9}},{"card":"Q","ending":"cbk","B":{"J::c":0.4,"J::b":0.6,"J:cb:f":0.8,"J:cb:k":0.2,"Q::c":0.3,"Q::b":0.7,"Q:cb:f":0.5,"Q:cb:k":0.5,"K::c":0.8,"K::b":0.2,"K:cb:f":0.5,"K:cb:k":0.5}}],"5":[{"card":"J","ending":"cbk","S":{"J::c":0.5,"J::b":0.5,"J:cb:f":0.35,"J:cb:k":0.15,"Q::c":0.5,"Q::b":0.5,"Q:cb:f":0.45,"Q:cb:k":0.05,"K::c":0.3,"K::b":0.7,"K:cb:f":0.06,"K:cb:k":0.24},"old":0.5,"new":0.3},{"card":"Q","ending":"cbk","S":{"J::c":0.5,"J::b":0.5,"J:cb:f":0.4,"J:cb:k":0.1,"Q::c":0.1,"Q::b":0.9,"Q:cb:f":0.07,"Q:cb:k":0.03,"K::c":0.1,"K::b":0.9,"K:cb:f":0.06,"K:cb:k":0.04},"old":0.1,"new":0.6},{"card":"K","ending":"cbk","S":{"J::c":0.1,"J::b":0.9,"J:cb:f":0.04,"J:cb:k":0.06,"Q::c":0.1,"Q::b":0.9,"Q:cb:f":0.03,"Q:cb:k":0.07,"K::c":0.3,"K::b":0.7,"K:cb:f":0.21,"K:cb:k":0.09},"old":0.3,"new":0.6},{"card":"J","ending":"cbf","S":{"J::c":0.1,"J::b":0.9,"J:cb:f":0.09,"J:cb:k":0.01,"Q::c":0.8,"Q::b":0.2,"Q:cb:f":0.32,"Q:cb:k":0.48,"K::c":0.9,"K::b":0.1,"K:cb:f":0.72,"K:cb:k":0.18},"old":0.1,"new":0.5},{"card":"Q","ending":"cbf","S":{"J::c":0.8,"J::b":0.2,"J:cb:f":0.48,"J:cb:k":0.32,"Q::c":0.9,"Q::b":0.1,"Q:cb:f":0.45,"Q:cb:k":0.45,"K::c":0.6,"K::b":0.4,"K:cb:f":0.3,"K:cb:k":0.3},"old":0.9,"new":0.7},{"card":"K","ending":"cbf","S":{"J::c":0.1,"J::b":0.9,"J:cb:f":0.02,"J:cb:k":0.08,"Q::c":0.6,"Q::b":0.4,"Q:cb:f":0.42,"Q:cb:k":0.18,"K::c":0.7,"K::b":0.3,"K:cb:f":0.49,"K:cb:k":0.21},"old":0.7,"new":0.4},{"card":"J","ending":"cbk","S":{"J::c":0.3,"J::b":0.7,"J:cb:f":0.21,"J:cb:k":0.09,"Q::c":0.6,"Q::b":0.4,"Q:cb:f":0.36,"Q:cb:k":0.24,"K::c":0.8,"K::b":0.2,"K:cb:f":0.56,"K:cb:k":0.24},"old":0.3,"new":0.9},{"card":"Q","ending":"cbk","S":{"J::c":0.5,"J::b":0.5,"J:cb:f":0.15,"J:cb:k":0.35,"Q::c":0.7,"Q::b":0.3,"Q:cb:f":0.42,"Q:cb:k":0.28,"K::c":0.5,"K::b":0.5,"K:cb:f":0.15,"K:cb:k":0.35},"old":0.7,"new":0.9},{"card":"K","ending":"cbk","S":{"J::c":0.4,"J::b":0.6,"J:cb:f":0.16,"J:cb:k":0.24,"Q::c":0.6,"Q::b":0.4,"Q:cb:f":0.36,"Q:cb:k":0.24,"K::c":0.6,"K::b":0.4,"K:cb:f":0.24,"K:cb:k":0.36},"old":0.6,"new":0.2},{"card":"J","ending":"cbf","S":{"J::c":0.3,"J::b":0.7,"J:cb:f":0.15,"J:cb:k":0.15,"Q::c":0.8,"Q::b":0.2,"Q:cb:f":0.64,"Q:cb:k":0.16,"K::c":0.6,"K::b":0.4,"K:cb:f":0.48,"K:cb:k":0.12},"old":0.3,"new":0.7},{"card":"Q","ending":"cbf","S":{"J::c":0.2,"J::b":0.8,"J:cb:f":0.08,"J:cb:k":0.12,"Q::c":0.1,"Q::b":0.9,"Q:cb:f":0.09,"Q:cb:k":0.01,"K::c":0.7,"K::b":0.3,"K:cb:f":0.56,"K:cb:k":0.14},"old":0.1,"new":0.5},{"card":"K","ending":"cbf","S":{"J::c":0.4,"J::b":0.6,"J:cb:f":0.08,"J:cb:k":0.32,"Q::c":0.7,"Q::b":0.3,"Q:cb:f":0.56,"Q:cb:k":0.14,"K::c":0.1,"K::b":0.9,"K:cb:f":0.07,"K:cb:k":0.03},"old":0.1,"new":0.9},{"card":"J","ending":"cbk","S":{"J::c":0.1,"J::b":0.9,"J:cb:f":0.07,"J:cb:k":0.03,"Q::c":0.3,"Q::b":0.7,"Q:cb:f":0.21,"Q:cb:k":0.09,"K::c":0.9,"K::b":0.1,"K:cb:f":0.63,"K:cb:k":0.27},"old":0.1,"new":0.4},{"card":"Q","ending":"cbk","S":{"J::c":0.1,"J::b":0.9,"J:cb:f":0.02,"J:cb:k":0.08,"Q::c":0.3,"Q::b":0.7,"Q:cb:f":0.15,"Q:cb:k":0.15,"K::c":0.2,"K::b":0.8,"K:cb:f":0.16,"K:cb:k":0.04},"old":0.3,"new":0.7},{"card":"K","ending":"cbk","S":{"J::c":0.9,"J::b":0.1,"J:cb:f":0.09,"J:cb:k":0.81,"Q::c":0.6,"Q::b":0.4,"Q:cb:f":0.24,"Q:cb:k":0.36,"K::c":0.2,"K::b":0.8,"K:cb:f":0.08,"K:cb:k":0.12},"old":0.2,"new":0.7},{"card":"J","ending":"cbf","S":{"J::c":0.1,"J::b":0.9,"J:cb:f":0.05,"J:cb:k":0.05,"Q::c":0.6,"Q::b":0.4,"Q:cb:f":0.48,"Q:cb:k":0.12,"K::c":0.1,"K::b":0.9,"K:cb:f":0.07,"K:cb:k":0.03},"old":0.1,"new":0.9},{"card":"Q","ending":"cbf","S":{"J::c":0.9,"J::b":0.1,"J:cb:f":0.81,"J:cb:k":0.09,"Q::c":0.3,"Q::b":0.7,"Q:cb:f":0.18,"Q:cb:k":0.12,"K::c":0.8,"K::b":0.2,"K:cb:f":0.48,"K:cb:k":0.32},"old":0.3,"new":0.6},{"card":"K","ending":"cbf","S":{"J::c":0.9,"J::b":0.1,"J:cb:f":0.63,"J:cb:k":0.27,"Q::c":0.7,"Q::b":0.3,"Q:cb:f":0.28,"Q:cb:k":0.42,"K::c":0.5,"K::b":0.5,"K:cb:f":0.1,"K:cb:k":0.4},"old":0.5,"new":0.8},{"card":"J","ending":"cbk","S":{"J::c":0.5,"J::b":0.5,"J:cb:f":0.3,"J:cb:k":0.2,"Q::c":0.5,"Q::b":0.5,"Q:cb:f":0.3,"Q:cb:k":0.2,"K::c":0.6,"K::b":0.4,"K:cb:f":0.42,"K:cb:k":0.18},"old":0.5,"new":0.3},{"card":"Q","ending":"cbk","S":{"J::c":0.1,"J::b":0.9,"J:cb:f":0.06,"J:cb:k":0.04,"Q::c":0.9,"Q::b":0.1,"Q:cb:f":0.09,"Q:cb:k":0.81,"K::c":0.1,"K::b":0.9,"K:cb:f":0.04,"K:cb:k":0.06},"old":0.9,"new":0.5}]};/*END VARIANTS*/
+  const $ = s => document.querySelector(s);
+  const NAMES = {J: 'jack', Q: 'queen', K: 'king', A: 'ace'};
+  const ACT = {c: 'check', b: 'bet', f: 'fold', k: 'call'};
+  const q = new URLSearchParams(location.search);
+  let st = {check: +(q.get('check') || 1), v: +(q.get('v') || 0)};
+
+  /* ---------- drawing (the same conventions as widget-kuhn-poker.html) ---------- */
+  const NS = 'http://www.w3.org/2000/svg';
+  function el(tag, at, parent, text) { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; parent.append(e); return e; }
+  const actor = h => (h === '' || h === 'cb') ? 0 : (h === 'c' || h === 'b') ? 1 : -1;
+  const legal = h => (h === '' || h === 'c') ? ['c', 'b'] : ['f', 'k'];
+  function dealsOf(cards) { const o = []; for (const a of cards) for (const b of cards) if (a !== b) o.push(a + b); return o; }
+  function layout(deals, LW, GAP) {
+    const Y = [26, 88, 176, 236, 270, 318], nodes = {};
+    deals.forEach((d, i) => {
+      const x0 = 16 + i * (5 * LW + GAP) + LW / 2, s = k => x0 + k * LW;
+      const cb = (s(1) + s(2)) / 2, c = (s(0) + cb) / 2, b = (s(3) + s(4)) / 2, r = (c + b) / 2;
+      const put = (h, x, y) => nodes[d + ':' + h] = {x, y, h, d};
+      put('', r, Y[1]); put('c', c, Y[2]); put('b', b, Y[2]); put('cb', cb, Y[4]);
+      put('cc', s(0), Y[3]); put('cbf', s(1), Y[5]); put('cbk', s(2), Y[5]); put('bf', s(3), Y[3]); put('bk', s(4), Y[3]);
+    });
+    const W = 32 + deals.length * 5 * LW + (deals.length - 1) * GAP;
+    return {nodes, W, H: 340, root: {x: deals.reduce((a, d) => a + nodes[d + ':'].x, 0) / deals.length, y: Y[0]}};
+  }
+  function drawTree(svg, L, deals, hot) {
+    svg.innerHTML = '';
+    svg.setAttribute('viewBox', `0 0 ${L.W} ${L.H}`);
+    const g = {iset: el('g', {}, svg), edge: el('g', {}, svg), node: el('g', {}, svg), txt: el('g', {'font-size': 11, 'font-family': 'system-ui,sans-serif', fill: '#182632'}, svg)};
+    g.top = el('g', {}, svg);
+    for (const d of deals) {
+      const n = L.nodes[d + ':'], h = hot(d, '');
+      el('line', {x1: L.root.x, y1: L.root.y, x2: n.x, y2: n.y - 9, stroke: h ? '#A31F34' : '#9aa6ae', 'stroke-width': h ? 4 : 1.3}, g.edge);
+      const mx = L.root.x + (n.x - L.root.x) * 0.66, my = L.root.y + (n.y - L.root.y) * 0.66;
+      el('text', {x: mx, y: my - 6, 'text-anchor': 'middle', 'font-weight': h ? 700 : 400, 'font-size': 11, fill: h ? '#A31F34' : '#3d4f5c'}, g.txt, d[0] + ' ' + d[1]);
+    }
+    for (const n of Object.values(L.nodes)) {
+      if (actor(n.h) < 0) continue;
+      for (const m of legal(n.h)) {
+        const ch = L.nodes[n.d + ':' + n.h + m], h = hot(n.d, n.h + m);
+        el('line', {x1: n.x, y1: n.y, x2: ch.x, y2: ch.y, stroke: h ? '#A31F34' : '#9aa6ae', 'stroke-width': h ? 4 : 1.3}, g.edge);
+        if (h) el('text', {x: (n.x + ch.x) / 2 + (ch.x < n.x ? -3 : 3), y: (n.y + ch.y) / 2 + 3, 'text-anchor': ch.x < n.x ? 'end' : 'start', 'font-size': 10, 'font-weight': 700, fill: '#A31F34'}, g.txt, ACT[m]);
+      }
+    }
+    el('circle', {cx: L.root.x, cy: L.root.y, r: 9, fill: '#fff', stroke: '#182632', 'stroke-width': 2, 'stroke-dasharray': '3 2'}, g.node);
+    for (const n of Object.values(L.nodes)) {
+      const p = actor(n.h);
+      if (p === 0) el('circle', {cx: n.x, cy: n.y, r: 6, fill: '#182632'}, g.node);
+      else if (p === 1) el('circle', {cx: n.x, cy: n.y, r: 6, fill: '#fff', stroke: '#182632', 'stroke-width': 2}, g.node);
+      else el('rect', {x: n.x - 4, y: n.y - 4, width: 8, height: 8, fill: '#fff', stroke: '#9aa6ae'}, g.node);
+      if (p >= 0 && hot(n.d, n.h)) el('circle', {cx: n.x, cy: n.y, r: 10, fill: 'none', stroke: '#A31F34', 'stroke-width': 2.5}, g.node);
+    }
+    return g;
+  }
+  function arcChain(g, ns, color, width) {
+    ns = ns.slice().sort((a, b) => a.x - b.x);
+    for (let k = 1; k < ns.length; k++) {
+      const a = ns[k - 1], b = ns[k], lift = Math.min(70, 22 + (b.x - a.x) * 0.07);
+      el('path', {d: `M${a.x},${a.y - 8} C${a.x},${a.y - lift} ${b.x},${b.y - lift} ${b.x},${b.y - 8}`, fill: 'none', stroke: color, 'stroke-width': width, 'stroke-dasharray': '5 4'}, g.edge);
+    }
+  }
+
+  /* ---------- check 1: find the fault ---------- */
+  function check1() {
+    const V = VARIANTS['1'][st.v % VARIANTS['1'].length], app = $('#app');
+    const fr = V.frames;
+    app.innerHTML = `<p>Each frame is one step of a hand of Kuhn poker, from the deal on the left. Click the first frame where a move breaks the rules.</p>
+      <div class="film" role="group" aria-label="Frames of the hand" id="film"></div>
+      <fieldset><legend>At that frame, what did the rules allow?</legend><div id="allowed"></div></fieldset>`;
+    const film = $('#film');
+    fr.forEach((f, i) => {
+      if (i) { const a = document.createElement('span'); a.className = 'arrow'; a.setAttribute('aria-hidden', 'true'); a.textContent = '→'; film.append(a); }
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'frame';
+      if (i === 0) {
+        b.innerHTML = `<span class="n">Frame 0</span><span class="who">Deal</span><span class="mini"><span>${f.cards[0]}</span><span>${f.cards[1]}</span></span><span class="pot">pot $${f.pot}</span>`;
+        b.setAttribute('aria-label', `Frame 0: deal, player 1 gets the ${NAMES[f.cards[0]]}, player 2 the ${NAMES[f.cards[1]]}, each antes $1, pot $2`);
+        b.disabled = true; b.style.cursor = 'default';
+      } else {
+        const ace = f.who === 2 ? '<img src="characters/bean-ace.svg" alt="" width="34" height="34" style="display:block">' : '';
+        b.innerHTML = `<span class="n">Frame ${i}</span>${ace}<span class="who p${f.who}">${f.who === 2 ? 'Ace, player 2' : 'Player 1'}</span><span>${f.move}</span><span class="pot">pot $${f.pot}</span>`;
+        b.setAttribute('aria-label', `Frame ${i}: ${f.who === 2 ? 'Ace, player 2,' : 'player 1'} ${f.move}, pot $${f.pot}`);
+        b.setAttribute('aria-pressed', String(st.frame === i));
+        b.addEventListener('click', () => { st.frame = i; check1(); film.querySelectorAll('button')[i] && $('#film').querySelectorAll('button')[i].focus(); });
+      }
+      film.append(b);
+    });
+    const opts = ['check or bet', 'fold or call', 'nothing: the hand was already over'];
+    $('#allowed').innerHTML = opts.map((o, k) => `<label class="opt"><input type="radio" name="allowed" value="${k}"${st.allowed === o ? ' checked' : ''}> ${o}</label>`).join('');
+    $('#allowed').querySelectorAll('input').forEach(r => r.addEventListener('change', () => { st.allowed = opts[+r.value]; showPreview(); }));
+    showPreview();
+  }
+
+  /* ---------- check 2: show a path, choose the update ---------- */
+  function check2() {
+    const V = VARIANTS['2'][st.v % VARIANTS['2'].length], app = $('#app');
+    const deals = dealsOf('JQKA'), L = layout(deals, 17, 12), hist = V.hist, p = V.player;
+    const path = hist.split('').map(m => ACT[m]).join(', ');
+    app.innerHTML = `<p>Kuhn poker with four cards, J, Q, K and A, ranked in that order, with the same moves. The red path is one hand: the dealer gave player 1 the ${NAMES[V.deal[0]]} and player 2 the ${NAMES[V.deal[1]]}, and the moves so far are ${path}. Player ${p} is now to act.</p>
+      <fieldset><legend>Which drawing rings exactly the nodes player ${p} cannot tell apart from where the hand really is?</legend><div class="bar" id="picks" role="radiogroup" aria-label="Drawings"></div></fieldset>
+      <div class="scroll"><svg class="tree" id="t2" role="img" aria-labelledby="d2"></svg></div>
+      <p id="d2"></p>`;
+    const show = st.pick == null ? -1 : st.pick;
+    const svg = $('#t2');
+    svg.style.minWidth = '980px';
+    const g = drawTree(svg, L, deals, (d, h) => d === V.deal && hist.startsWith(h));
+    if (show >= 0) {
+      const ns = V.opts[show].map(d => L.nodes[d + ':' + hist]);
+      for (const n of ns) el('circle', {cx: n.x, cy: n.y, r: 11, fill: 'none', stroke: '#1d5fb4', 'stroke-width': 3, 'stroke-dasharray': '3 2'}, g.top);
+      arcChain(g, ns, '#1d5fb4', 2.5);
+    }
+    const letters = 'ABCD';
+    $('#picks').innerHTML = V.opts.map((o, k) => `<button type="button" role="radio" aria-checked="${k === show}" data-k="${k}">Drawing ${letters[k]}</button>`).join('');
+    $('#picks').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { st.pick = +b.dataset.k; check2(); $(`#picks [data-k="${b.dataset.k}"]`).focus(); }));
+    $('#d2').textContent = show >= 0
+      ? `Drawing ${letters[show]} rings ${V.opts[show].length === 1 ? 'one node' : V.opts[show].length + ' nodes'} after ${path}: the deals ${V.opts[show].map(d => d[0] + ' ' + d[1]).join(', ')}, player 1's card first.`
+      : 'Choose a drawing to see its nodes ringed in blue on the tree. Your last choice is your answer.';
+    showPreview();
+  }
+
+  /* ---------- check 3: build the partition ---------- */
+  function check3() {
+    const V = VARIANTS['3'][st.v % VARIANTS['3'].length], app = $('#app');
+    const deals = dealsOf('JQK'), L = layout(deals, 30, 22);
+    const p2 = []; for (const d of deals) for (const h of ['c', 'b']) p2.push(d + ':' + h);
+    st.groups = st.groups || Object.fromEntries(p2.map(k => [k, '']));
+    st.pen = st.pen || 1;
+    app.innerHTML = `<p class="rule"><b>New rule.</b> ${V.text}</p>
+      <p>Put player 2's nodes (open circles) into groups: one group per information set, so nodes player 2 cannot tell apart share a number. Choose a number, then click nodes to give them that number; click again to clear. A node player 2 can pin down exactly gets a number of its own.</p>
+      <div class="bar" role="radiogroup" aria-label="Group number" id="pens"></div>
+      <div class="scroll"><svg class="tree" id="t3" role="group" aria-label="Game tree; player 2's nodes can be clicked"></svg></div>
+      <details><summary>The same nodes as a list</summary><table class="groups" id="gt"><thead><tr><th scope="col">Player 2's node</th><th scope="col">Group</th></tr></thead><tbody></tbody></table></details>`;
+    $('#pens').innerHTML = Array.from({length: 12}, (_, i) => `<button type="button" class="pen" role="radio" aria-checked="${st.pen === i + 1}" data-g="${i + 1}">${i + 1}</button>`).join('');
+    $('#pens').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { st.pen = +b.dataset.g; check3(); $(`#pens [data-g="${b.dataset.g}"]`).focus(); }));
+    const svg = $('#t3');
+    svg.style.minWidth = '760px';
+    const g = drawTree(svg, L, deals, () => false);
+    const where = h => h === 'c' ? 'after player 1 checks' : 'after player 1 bets';
+    // groups drawn as arcs and a number beside each node
+    const by = {};
+    for (const k of p2) if (st.groups[k]) (by[st.groups[k]] = by[st.groups[k]] || []).push(L.nodes[k]);
+    for (const ns of Object.values(by)) if (ns.length > 1) arcChain(g, ns, '#1864ab', 2);
+    for (const k of p2) {
+      const n = L.nodes[k], gid = st.groups[k];
+      const b = el('g', {class: 'node', tabindex: 0, role: 'button', 'aria-label': `Player 2 node, deal ${n.d[0]} ${n.d[1]}, ${where(n.h)}: ${gid ? 'group ' + gid : 'no group'}`}, g.top);
+      el('circle', {cx: n.x, cy: n.y, r: 13, fill: 'transparent', class: 'hit'}, b);
+      if (gid) {
+        el('rect', {x: n.x - 29, y: n.y - 9, width: 18, height: 18, rx: 3, fill: '#fff', stroke: '#1864ab', 'stroke-width': 1.5}, b);
+        el('text', {x: n.x - 20, y: n.y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#182632'}, b, gid);
+      }
+      const set = () => { st.groups[k] = st.groups[k] === String(st.pen) ? '' : String(st.pen); check3(); const f = [...$('#t3').querySelectorAll('.node')].find(x => x.getAttribute('aria-label').startsWith(`Player 2 node, deal ${n.d[0]} ${n.d[1]}, ${where(n.h)}`)); f && f.focus(); };
+      b.addEventListener('click', set);
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set(); } });
+    }
+    const tb = $('#gt tbody');
+    tb.innerHTML = p2.map(k => `<tr><th scope="row">deal ${k[0]} ${k[1]}, ${where(k[3])}</th><td><select data-k="${k}" aria-label="Group for deal ${k[0]} ${k[1]}, ${where(k[3])}"><option value="">none</option>${Array.from({length: 12}, (_, i) => `<option${st.groups[k] === String(i + 1) ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></td></tr>`).join('');
+    tb.querySelectorAll('select').forEach(s => s.addEventListener('change', () => { st.groups[s.dataset.k] = s.value; const open = $('#gt').closest('details').open; check3(); $('#gt').closest('details').open = open; $(`select[data-k="${s.dataset.k}"]`).focus(); }));
+    showPreview();
+  }
+
+  /* ---------- checks 4 and 5: player 1's decision problem (information sets as single nodes) ---------- */
+  const WORDS = {cc: 'check, check', cbf: 'check, bet, fold', cbk: 'check, bet, call', bf: 'bet, fold', bk: 'bet, call'};
+  function p1Layout() {
+    const DW = 3 * 5 * 50 + 2 * 36 + 40, Y = [30, 104, 204, 294, 374], nodes = {};
+    ['J', 'Q', 'K'].forEach((c, i) => {
+      const x0 = 20 + i * (5 * 50 + 36) + 25, s = k => x0 + k * 50;
+      const cb = (s(1) + s(2)) / 2, cc = (s(0) + cb) / 2, b = (s(3) + s(4)) / 2, r = (cc + b) / 2;
+      const put = (h, x, y) => nodes[c + ':' + h] = {x, y, h, c};
+      put('', r, Y[1]); put('c', cc, Y[2]); put('b', b, Y[2]); put('cb', cb, Y[3]);
+      put('cc', s(0), Y[3]); put('cbf', s(1), Y[4]); put('cbk', s(2), Y[4]); put('bf', s(3), Y[3]); put('bk', s(4), Y[3]);
+    });
+    return {nodes, W: DW, H: 404, root: {x: DW / 2, y: Y[0]}};
+  }
+  // draws the tree; num(c, h, m) gives the label on player 1's move; returns groups and edge geometry
+  function drawP1(svg, num, color, letter, hot) {
+    const L = p1Layout();
+    svg.innerHTML = '';
+    svg.setAttribute('viewBox', `0 0 ${L.W} ${L.H}`);
+    const g = {edge: el('g', {}, svg), node: el('g', {}, svg), txt: el('g', {'font-family': 'system-ui,sans-serif', fill: '#182632'}, svg)};
+    g.top = el('g', {}, svg);
+    for (const c of ['J', 'Q', 'K']) {
+      const n = L.nodes[c + ':'], on = hot(c, '');
+      el('line', {x1: L.root.x, y1: L.root.y, x2: n.x, y2: n.y - 9, stroke: on ? '#182632' : '#9aa6ae', 'stroke-width': on ? 4 : 1.5}, g.edge);
+      el('text', {x: (L.root.x + n.x) / 2 + (n.x < L.root.x ? -8 : 8), y: (L.root.y + n.y) / 2, 'text-anchor': n.x < L.root.x ? 'end' : 'start', 'font-size': 13, 'font-weight': 700}, g.txt, c);
+    }
+    el('circle', {cx: L.root.x, cy: L.root.y, r: 10, fill: '#fff', stroke: '#182632', 'stroke-width': 2, 'stroke-dasharray': '3 2'}, g.node);
+    el('text', {x: L.root.x + 16, y: L.root.y + 4, 'font-size': 12}, g.txt, "player 1's card");
+    const edges = [];
+    for (const n of Object.values(L.nodes)) {
+      const p = actor(n.h); if (p < 0) continue;
+      for (const m of legal(n.h)) {
+        const ch = L.nodes[n.c + ':' + n.h + m], on = hot(n.c, n.h + m), mine = p === 0;
+        el('line', {x1: n.x, y1: n.y, x2: ch.x, y2: ch.y, stroke: on ? '#182632' : '#9aa6ae', 'stroke-width': on ? 4 : 1.5}, g.edge);
+        const left = ch.x < n.x, tx = (n.x + ch.x) / 2 + (left ? -11 : 11), ty = (n.y + ch.y) / 2 - (mine ? 8 : 0), an = left ? 'end' : 'start';
+        el('text', {x: tx, y: ty, 'text-anchor': an, 'font-size': 11, fill: mine ? '#182632' : '#3d4f5c', 'font-weight': on ? 700 : 400}, g.txt, ACT[m]);
+        if (mine) {
+          el('text', {x: tx, y: ty + 14, 'text-anchor': an, 'font-size': 12, 'font-weight': 700, fill: color}, g.txt, letter + ' ' + num(n.c, n.h, m));
+          edges.push({id: `${n.c}:${n.h}:${m}`, a: n, b: ch, m});
+        }
+      }
+    }
+    for (const n of Object.values(L.nodes)) {
+      const p = actor(n.h);
+      if (p === 0) el('rect', {x: n.x - 8, y: n.y - 8, width: 16, height: 16, fill: '#182632'}, g.node);
+      else if (p === 1) el('rect', {x: n.x - 8, y: n.y - 8, width: 16, height: 16, fill: '#fff', stroke: '#182632', 'stroke-width': 2}, g.node);
+      else el('circle', {cx: n.x, cy: n.y, r: 5, fill: '#fff', stroke: '#6b7a85', 'stroke-width': 1.5}, g.node);
+    }
+    return {L, g, edges};
+  }
+  function toggleList(arr, id) { const i = arr.indexOf(id); if (i >= 0) arr.splice(i, 1); else arr.push(id); }
+  const pointWord = h => h === '' ? 'first move' : 'facing a bet after checking';
+  const reachField = (label) => `<p><label for="reach">${label}</label><br><input id="reach" inputmode="decimal" autocomplete="off" style="font:inherit;min-height:44px;width:8rem;padding:.2rem .5rem" value="${st.reach ?? ''}"></p>`;
+  function bindReach() { $('#reach').addEventListener('input', e => { st.reach = e.target.value; showPreview(); }); }
+
+  function check4() {
+    const V = VARIANTS['4'][st.v % VARIANTS['4'].length], app = $('#app');
+    st.endings = st.endings || [];
+    app.innerHTML = `<p>Player 1's decision problem in Kuhn poker, with a behavioral strategy on it. <b style="color:#2b7a3d">B</b> on each of player 1's moves is the chance they choose it at that decision point. Black squares are player 1's decision points, white squares player 2's moves, circles the endings.</p>
+      <p><b>(a)</b> Click every ending where the chance of reaching it multiplies two of player 1's own B numbers.</p>
+      <div class="scroll"><svg class="tree" id="t4" role="group" aria-label="Player 1's decision tree; endings can be clicked" style="min-width:720px"></svg></div>
+      <details><summary>The endings and B numbers as a list</summary><div id="l4"></div></details>
+      ${reachField(`<b>(b)</b> The thick path is the hand where player 1 holds ${V.card} and it goes ${WORDS[V.ending]}. What is player 1's part of the chance of reaching that ending, leaving out the deal and player 2's moves?`)}`;
+    const T = drawP1($('#t4'), (c, h, m) => V.B[`${c}:${h}:${m}`].toFixed(1), '#2b7a3d', 'B', (c, h) => c === V.card && V.ending.startsWith(h));
+    for (const n of Object.values(T.L.nodes)) {
+      if (actor(n.h) !== -1) continue;
+      const id = n.c + ':' + n.h, on = st.endings.includes(id);
+      const b = el('g', {class: 'node', tabindex: 0, role: 'button', 'aria-pressed': String(on), 'aria-label': `Ending ${n.c}: ${WORDS[n.h]}`}, T.g.top);
+      if (on) el('rect', {x: n.x - 10, y: n.y - 10, width: 20, height: 20, rx: 3, fill: 'none', stroke: '#1d5fb4', 'stroke-width': 3}, b);
+      el('circle', {cx: n.x, cy: n.y, r: 14, fill: 'transparent', class: 'hit'}, b);
+      const go = () => { toggleList(st.endings, id); check4(); const f = [...$('#t4').querySelectorAll('.node')].find(x => x.getAttribute('aria-label') === `Ending ${n.c}: ${WORDS[n.h]}`); f && f.focus(); };
+      b.addEventListener('click', go);
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    }
+    const pts = []; for (const c of ['J', 'Q', 'K']) for (const h of ['', 'cb']) pts.push(`<li>${c}, ${pointWord(h)}: ${legal(h).map(m => `${ACT[m]} B ${V.B[`${c}:${h}:${m}`].toFixed(1)}`).join(', ')}</li>`);
+    const ends = []; for (const c of ['J', 'Q', 'K']) for (const e of ['cc', 'cbf', 'cbk', 'bf', 'bk']) { const id = c + ':' + e; ends.push(`<label class="opt"><input type="checkbox" data-id="${id}"${st.endings.includes(id) ? ' checked' : ''}> Ending ${c}: ${WORDS[e]}</label>`); }
+    $('#l4').innerHTML = `<ul>${pts.join('')}</ul>${ends.join('')}`;
+    $('#l4').querySelectorAll('input').forEach(x => x.addEventListener('change', () => { toggleList(st.endings, x.dataset.id); const open = true; check4(); $('#l4').closest('details').open = open; $(`#l4 input[data-id="${x.dataset.id}"]`).focus(); }));
+    bindReach(); showPreview();
+  }
+
+  function check5() {
+    const V = VARIANTS['5'][st.v % VARIANTS['5'].length], app = $('#app');
+    st.edges = st.edges || [];
+    app.innerHTML = `<p>Player 1's decision problem in Kuhn poker, with a strategy in sequence form. <b style="color:#A31F34">S</b> on each of player 1's moves is the product of player 1's B numbers from the top down to it.</p>
+      <p class="rule"><b>One change.</b> Holding ${V.card}, player 1 now checks with B ${V.new.toFixed(1)} instead of ${V.old.toFixed(1)}. Everything else about how they play stays the same.</p>
+      <p><b>(a)</b> Click every move of player 1 whose S number changes.</p>
+      <div class="scroll"><svg class="tree" id="t5" role="group" aria-label="Player 1's decision tree; player 1's moves can be clicked" style="min-width:720px"></svg></div>
+      <details><summary>The moves and S numbers as a list</summary><div id="l5"></div></details>
+      ${reachField(`<b>(b)</b> After the change, what is the S number on the move at the end of the thick path, ${V.card}: ${WORDS[V.ending]}?`)}`;
+    const T = drawP1($('#t5'), (c, h, m) => V.S[`${c}:${h}:${m}`].toFixed(2), '#A31F34', 'S', (c, h) => c === V.card && V.ending.startsWith(h));
+    for (const E of T.edges) {
+      const on = st.edges.includes(E.id), label = `${E.a.c}, ${pointWord(E.a.h)}: ${ACT[E.m]}`;
+      const b = el('g', {class: 'node', tabindex: 0, role: 'button', 'aria-pressed': String(on), 'aria-label': `Move ${label}`}, T.g.top);
+      if (on) el('line', {x1: E.a.x, y1: E.a.y, x2: E.b.x, y2: E.b.y, stroke: '#1d5fb4', 'stroke-width': 5, 'stroke-dasharray': '6 4'}, b);
+      el('line', {x1: E.a.x, y1: E.a.y, x2: E.b.x, y2: E.b.y, stroke: 'transparent', 'stroke-width': 22, class: 'hit'}, b);
+      const go = () => { toggleList(st.edges, E.id); check5(); const f = [...$('#t5').querySelectorAll('.node')].find(x => x.getAttribute('aria-label') === `Move ${label}`); f && f.focus(); };
+      b.addEventListener('click', go);
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    }
+    const rows = T.edges.map(E => `<label class="opt"><input type="checkbox" data-id="${E.id}"${st.edges.includes(E.id) ? ' checked' : ''}> ${E.a.c}, ${pointWord(E.a.h)}: ${ACT[E.m]}, S ${V.S[E.id].toFixed(2)}</label>`);
+    $('#l5').innerHTML = rows.join('');
+    $('#l5').querySelectorAll('input').forEach(x => x.addEventListener('change', () => { toggleList(st.edges, x.dataset.id); check5(); $('#l5').closest('details').open = true; $(`#l5 input[data-id="${x.dataset.id}"]`).focus(); }));
+    bindReach(); showPreview();
+  }
+
+  /* ---------- the platform's three calls ---------- */
+  function answer() {
+    if (st.check === 1) return {frame: st.frame ?? null, allowed: st.allowed ?? null};
+    if (st.check === 2) return {pick: st.pick ?? null};
+    if (st.check === 4) return {endings: (st.endings || []).slice().sort(), reach: st.reach ?? null};
+    if (st.check === 5) return {edges: (st.edges || []).slice().sort(), reach: st.reach ?? null};
+    return {groups: st.groups || {}};
+  }
+  function getGrade() { return JSON.stringify(answer()); }
+  function getState() { return JSON.stringify(Object.assign({check: st.check, v: st.v}, answer(), st.check === 3 ? {pen: st.pen} : {})); }
+  function setState() {                       // one argument when called directly, two over jschannel
+    const raw = arguments.length > 1 ? arguments[1] : arguments[0];
+    try { const s = typeof raw === 'string' ? JSON.parse(raw) : raw; if (s && typeof s === 'object') st = Object.assign({check: st.check, v: 0}, s); } catch (e) { /* keep the current state */ }
+    render();
+  }
+  function render() { ({1: check1, 2: check2, 3: check3, 4: check4, 5: check5}[st.check] || check1)(); }
+  function showPreview() {
+    if (window.parent !== window) return;
+    const p = $('#preview');
+    p.hidden = false;
+    p.textContent = `Preview outside the course: check ${st.check}, row ${st.v}. On Submit the platform would receive ${getGrade()} and grade it.`;
+  }
+
+  if (window.parent !== window && window.Channel) {
+    try {
+      const channel = Channel.build({window: window.parent, origin: '*', scope: 'JSInput'});
+      channel.bind('getGrade', getGrade); channel.bind('getState', getState); channel.bind('setState', setState);
+    } catch (e) { /* the platform may call the functions directly instead */ }
+  }
+  render();
+  return {getGrade, getState, setState};
+})();
+</script>
+</body>
+</html>

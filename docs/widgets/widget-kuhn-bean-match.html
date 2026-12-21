@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pilot, Scout and Racer take on Ace</title>
+<!--
+  Staged widget, 2026-12-21, first playable. Not wired. Decision-Making 4x, closing page of Lecture 4.3 (Cody,
+  2026-12-21: end of 4.3; the closing page, after segment 7 (CFR); a wrap-up like a synthesis page, so no check).
+  Cody's choice: same strategy, three forms. Pilot, Scout and Racer hold one player-1 strategy for Kuhn poker, each in
+  one of the lecture's three forms, and play Ace (player 2, the equilibrium of widget-kuhn-poker.html). Jobs follow each
+  bean's fixed trait (WP-21, D-125; traits from Market Ferry) and are stated on the page:
+    Pilot  files the whole route first: reduced normal form, a chance for each of the 27 plans; draws a plan per hand.
+    Scout  decides at each fork from what it sees: behavioral, B for each move (12 numbers); a fresh coin each time.
+    Racer  keeps split times: sequence form, S for each move (12 numbers); divides S on a move by S on the move before.
+    Ace    the rival: player 2.
+  Under perfect recall the three are equivalent (Kuhn's theorem): every ending is reached with the same chance, so the
+  running averages settle on one value. The learner predicts first (WP-3), plays, then changes one bean's notebook and
+  sees only that bean's line move. Every number is computed (WP-7): long-run values come from each bean's own form, by
+  that form's own formula, and the page asserts they agree.
+  Checks written to <body>: data-check-equal (the three forms give the same chance of every ending and the same value),
+  data-check-sum (Pilot's 27 chances add to 1; Racer's S numbers satisfy flow conservation), data-check-ace (the
+  starting strategy's value against Ace, recomputed by brute force over deals and endings).
+  All three beans meet the same deals and the same moves from Ace, hand by hand (common random numbers), so their lines
+  differ only through their own choices.
+  Embed height (measured 2026-12-21 in iframes 360 to 900 px wide, after 1,000 hands with each notebook open in turn,
+  40 px margin, up to 100 px of course chrome; one notebook opens at a time and its card spans the row):
+    height:clamp(2299px, calc(3147px - (100vw - 460px) * 2.02), 3147px)
+  Bean art: _workfiles/characters/ (copied to widgets/characters/). Each bean's face follows its own last hand.
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--red:#A31F34;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:60rem;margin:0 auto;padding:clamp(1rem,4vw,2rem)}
+  h1{font-size:clamp(1.4rem,3vw,1.9rem);line-height:1.2;margin:0 0 .5rem}
+  h2{font-size:1.1rem;margin:1.2rem 0 .4rem}
+  p{margin:.4rem 0;max-width:70ch}
+  button,select,input{font:inherit}
+  button{min-height:44px;padding:.35rem .95rem;border-radius:.45rem;border:1px solid var(--red);background:#fff;color:var(--red);cursor:pointer}
+  button.primary{background:var(--red);color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.6rem 0}
+  .beans{display:grid;grid-template-columns:repeat(3,1fr);gap:.8rem;margin:.6rem 0}
+  .bean{border:1px solid var(--line);border-radius:.7rem;padding:.6rem .7rem;background:#fbfbfc}
+  .bean:has(details[open]){grid-column:1/-1}
+  .bean header{display:flex;gap:.5rem;align-items:center}
+  .bean img{width:64px;height:64px;flex:none}
+  .bean h3{margin:0;font-size:1.05rem}
+  .bean .form{font-size:.9rem;color:var(--mute)}
+  .bean .stat{font-variant-numeric:tabular-nums;margin:.3rem 0 0}
+  .bean details{margin-top:.3rem;font-size:.85rem}
+  table.nb{border-collapse:collapse;font-size:.82rem;font-variant-numeric:tabular-nums;margin:.3rem 0}
+  table.nb th,table.nb td{padding:.1rem .3rem;border-bottom:1px solid var(--line);text-align:right}
+  table.nb th:first-child{text-align:left}
+  fieldset{border:1px solid var(--line);border-radius:.6rem;margin:.6rem 0;padding:.4rem .8rem .6rem}
+  legend{font-weight:600;padding:0 .3rem}
+  label.opt{display:flex;gap:.5rem;align-items:center;min-height:40px}
+  .chart{border:1px solid var(--line);border-radius:.7rem;background:#fff}
+  .chart svg{display:block;width:100%;height:auto}
+  .sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.3rem 1rem}
+  .sliders label{display:grid;grid-template-columns:1fr auto;gap:.2rem .6rem;align-items:center;font-size:.95rem}
+  .sliders input{grid-column:1/-1;width:100%}
+  .key{font-size:.9rem;color:var(--mute);display:flex;flex-wrap:wrap;gap:.3rem 1.1rem}
+  .key svg{vertical-align:-2px;margin-right:.3rem}
+  #verdict{font-weight:600}
+  [hidden]{display:none!important}
+  @media (max-width:640px){.beans{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Pilot, Scout and Racer take on Ace</h1>
+  <p>Pilot, Scout and Racer have agreed on how to play Kuhn poker as player 1, and each has written that strategy in their own notebook, in a different form from the lecture. Each bean plays its own hands against Ace, who plays player 2 the same way in every hand.</p>
+
+  <div class="beans" id="beans"></div>
+
+  <fieldset id="predict">
+    <legend>Before they play: after many hands, how will their average winnings per hand compare?</legend>
+    <label class="opt"><input type="radio" name="pred" value="same"> About the same for all three</label>
+    <label class="opt"><input type="radio" name="pred" value="pilot"> Pilot's will stand apart: a plan drawn once per hand plays differently</label>
+    <label class="opt"><input type="radio" name="pred" value="racer"> Racer's will stand apart: dividing S numbers plays differently</label>
+    <label class="opt"><input type="radio" name="pred" value="all"> All three will differ</label>
+  </fieldset>
+
+  <div class="bar">
+    <button type="button" class="primary" data-n="1" disabled>Play 1 hand each</button>
+    <button type="button" data-n="100" disabled>Play 100 hands each</button>
+    <button type="button" data-n="1000" disabled>Play 1,000 hands each</button>
+    <button type="button" id="reset">Start over</button>
+  </div>
+  <p id="status" role="status" aria-live="polite">Choose a prediction to start the match.</p>
+
+  <div class="chart"><svg id="chart" viewBox="0 0 720 300" role="img" aria-labelledby="chartT" aria-describedby="status"><title id="chartT">Each bean's average winnings per hand so far</title></svg></div>
+  <div class="key" aria-hidden="true">
+    <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#2b7a3d" stroke-width="3"/></svg>Pilot</span>
+    <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#1864ab" stroke-width="3" stroke-dasharray="7 4"/></svg>Scout</span>
+    <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#5b4a2e" stroke-width="3" stroke-dasharray="2 3"/></svg>Racer</span>
+    <span id="keyLong" hidden><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#A31F34" stroke-width="1.5"/></svg>long-run value, computed from each notebook</span>
+  </div>
+  <p id="verdict"></p>
+
+  <section id="change" hidden>
+    <h2>Change one notebook</h2>
+    <p>Choose a bean and a new way to play. The bean rewrites the change into its own form; the other two keep their notebooks. For a change large enough to see, try holding K: check every time, and fold to a bet.</p>
+    <div class="bar"><label for="who">Bean</label><select id="who"><option value="0">Pilot</option><option value="1">Scout</option><option value="2">Racer</option></select></div>
+    <div class="sliders" id="sliders"></div>
+    <div class="bar"><button type="button" class="primary" id="apply">Rewrite this bean's notebook and restart the match</button></div>
+  </section>
+
+  <noscript><p>This activity needs JavaScript.</p></noscript>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const CARDS = ['J', 'Q', 'K'];
+  const DEALS = [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]];
+  const ACT = {c: 'check', b: 'bet', f: 'fold', k: 'call'};
+  // Ace, player 2, the equilibrium: chance of the aggressive move (bet after a check, call after a bet), by card
+  const ACE = {c: [1 / 3, 0, 1], b: [0, 1 / 3, 1]};
+  const ENDINGS = ['cc', 'cbf', 'cbk', 'bf', 'bk'];
+  function pay1(e, d) { const hi = d[0] > d[1] ? 1 : -1; return {cc: hi, cbf: -1, cbk: 2 * hi, bf: 1, bk: 2 * hi}[e]; }
+  function aceReach(e, c2) {                    // Ace's part of reaching ending e
+    if (e === 'cc') return 1 - ACE.c[c2];
+    if (e === 'cbf' || e === 'cbk') return ACE.c[c2];
+    if (e === 'bf') return 1 - ACE.b[c2];
+    return ACE.b[c2];
+  }
+
+  /* ---------- one strategy, three forms ---------- */
+  // behavioral: B[card] = {c, b, f, k}; check + bet = 1, fold + call = 1
+  const behav = (check, call) => CARDS.map((_, i) => ({c: check[i], b: 1 - check[i], f: 1 - call[i], k: call[i]}));
+  const OPTS = ['b', 'cf', 'ck'];               // a plan's choice for one card: bet, or check then fold, or check then call
+  const OPTNAME = {b: 'bet', cf: 'check, then fold', ck: 'check, then call'};
+  function toPlans(B) {                          // Pilot: the chance of each of the 27 plans
+    const q = (i, o) => o === 'b' ? B[i].b : o === 'cf' ? B[i].c * B[i].f : B[i].c * B[i].k;
+    const plans = [];
+    for (const a of OPTS) for (const b of OPTS) for (const c of OPTS) plans.push({opts: [a, b, c], p: q(0, a) * q(1, b) * q(2, c)});
+    return plans;
+  }
+  function toSeq(B) {                            // Racer: S on each move, the product of B from the top down
+    return B.map(x => ({c: x.c, b: x.b, f: x.c * x.f, k: x.c * x.k}));
+  }
+  // chance that player 1's own moves lead to ending e holding card i, computed in each bean's own form
+  const fits = (o, e) => e[0] === 'b' ? o === 'b' : e === 'cc' ? o !== 'b' : e === 'cbf' ? o === 'cf' : o === 'ck';
+  const reachPlans = (P, i, e) => P.reduce((a, pl) => a + (fits(pl.opts[i], e) ? pl.p : 0), 0);
+  const reachBehav = (B, i, e) => e === 'cc' ? B[i].c : e === 'cbf' ? B[i].c * B[i].f : e === 'cbk' ? B[i].c * B[i].k : B[i].b;
+  const reachSeq = (S, i, e) => e === 'cc' ? S[i].c : e === 'cbf' ? S[i].f : e === 'cbk' ? S[i].k : S[i].b;
+  // long-run value against Ace: a sum over deals and endings, with player 1's part from the given form
+  const value = reach => DEALS.reduce((a, d) => a + ENDINGS.reduce((s, e) => s + reach(d[0], e) * aceReach(e, d[1]) * pay1(e, d), 0) / 6, 0);
+
+  /* ---------- how each bean decides ---------- */
+  // Shared draws: hand t deals the same cards and gives Ace the same coin flips for every bean, so the beans'
+  // lines differ only through their own choices (common random numbers). Each bean's own choices use Math.random.
+  let matchSeed = 1;
+  function shared(t, k) {                        // mulberry32 on (match, hand, stream)
+    let a = (matchSeed * 2654435761 + t * 40503 + k * 9973) >>> 0;
+    a = (a + 0x6D2B79F5) >>> 0; let r = Math.imul(a ^ (a >>> 15), 1 | a);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  }
+  function playHand(bean, nb, t) {               // returns player 1's winnings for hand t
+    const d = DEALS[Math.floor(shared(t, 0) * 6)], i = d[0], c2 = d[1];
+    let first, second;
+    if (bean === 0) {                            // Pilot draws a plan once, before the hand
+      let r = Math.random(), pl = nb[nb.length - 1];
+      for (const x of nb) { if (r < x.p) { pl = x; break; } r -= x.p; }
+      const o = pl.opts[i]; first = o === 'b' ? 'b' : 'c'; second = o === 'ck' ? 'k' : 'f';
+    } else if (bean === 1) {                     // Scout: a fresh coin at each decision point
+      first = Math.random() < nb[i].c ? 'c' : 'b';
+      second = Math.random() < nb[i].k ? 'k' : 'f';
+    } else {                                     // Racer: divide S on the move by S on the move that led here
+      first = Math.random() < nb[i].c ? 'c' : 'b';
+      second = Math.random() < (nb[i].c > 0 ? nb[i].k / nb[i].c : 0) ? 'k' : 'f';
+    }
+    let e;
+    if (first === 'b') e = shared(t, 1) < ACE.b[c2] ? 'bk' : 'bf';
+    else if (shared(t, 2) < ACE.c[c2]) e = 'cb' + second;
+    else e = 'cc';
+    return pay1(e, d);
+  }
+
+  /* ---------- state ---------- */
+  const NAMES = ['Pilot', 'Scout', 'Racer'], ART = ['pilot', 'scout', 'racer'];
+  const FACE = {scout: ['scout-pleased', 'scout-unsure'], racer: ['racer-pleased', 'racer-surprised'], pilot: ['pilot-content', 'pilot-concerned']};
+  const COLORS = ['#2b7a3d', '#1864ab', '#5b4a2e'], DASH = ['', '7 4', '2 3'];
+  const START = {check: [0.6, 0.8, 0.3], call: [0.1, 0.5, 1]};
+  let base, books, runs, predicted = null;
+  function fresh(check, call) { const B = behav(check, call); return [toPlans(B), B, toSeq(B)]; }
+  function reset() { runs = [0, 1, 2].map(() => ({n: 0, sum: 0, pts: [], last: 0})); matchSeed = 1 + Math.floor(Math.random() * 1e6); }
+  base = fresh(START.check, START.call); books = base.slice(); reset();
+
+  const valueOf = k => k === 0 ? value((i, e) => reachPlans(books[0], i, e)) : k === 1 ? value((i, e) => reachBehav(books[1], i, e)) : value((i, e) => reachSeq(books[2], i, e));
+
+  /* ---------- checks (computed, WP-7) ---------- */
+  {
+    const [P, B, S] = base;
+    let eq = true;
+    for (let i = 0; i < 3; i++) for (const e of ENDINGS) {
+      const a = reachPlans(P, i, e), b = reachBehav(B, i, e), c = reachSeq(S, i, e);
+      if (Math.abs(a - b) > 1e-12 || Math.abs(b - c) > 1e-12) eq = false;
+    }
+    const v = [0, 1, 2].map(valueOf);
+    document.body.dataset.checkEqual = eq && Math.abs(v[0] - v[1]) < 1e-12 && Math.abs(v[1] - v[2]) < 1e-12 ? 'ok' : 'fail';
+    const sum = P.reduce((a, x) => a + x.p, 0), flow = S.every(x => Math.abs(x.f + x.k - x.c) < 1e-12 && Math.abs(x.c + x.b - 1) < 1e-12);
+    document.body.dataset.checkSum = Math.abs(sum - 1) < 1e-12 && P.length === 27 && flow ? 'ok' : 'fail';
+    // brute force: enumerate deals, both players' moves with their chances
+    let bf = 0;
+    for (const d of DEALS) {
+      const b = B[d[0]], a = [ACE.c[d[1]], ACE.b[d[1]]];
+      bf += (b.c * ((1 - a[0]) * pay1('cc', d) + a[0] * (b.f * pay1('cbf', d) + b.k * pay1('cbk', d))) + b.b * ((1 - a[1]) * pay1('bf', d) + a[1] * pay1('bk', d))) / 6;
+    }
+    document.body.dataset.checkAce = Math.abs(bf - v[1]) < 1e-12 ? 'ok' : 'fail';
+  }
+
+  /* ---------- drawing ---------- */
+  const f2 = x => x.toFixed(2), sgn = x => (x < 0 ? '−' : '+') + Math.abs(x).toFixed(3);
+  function notebook(k) {
+    if (k === 0) {
+      const P = books[0];
+      let rows = '';
+      for (const a of OPTS) for (const b of OPTS) rows += `<tr><th scope="row">J ${OPTNAME[a]}; Q ${OPTNAME[b]}</th>${OPTS.map(c => `<td>${f2(P.find(x => x.opts.join() === [a, b, c].join()).p)}</td>`).join('')}</tr>`;
+      return `<table class="nb"><caption class="sr" style="text-align:left">Chance of each plan; columns give the plan for K</caption><thead><tr><th scope="col">Plan for J and Q</th>${OPTS.map(c => `<th scope="col">K ${OPTNAME[c]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    const X = books[k], L = k === 1 ? 'B' : 'S';
+    return `<table class="nb"><thead><tr><th scope="col">Card</th><th scope="col">check</th><th scope="col">bet</th><th scope="col">fold</th><th scope="col">call</th></tr></thead><tbody>${CARDS.map((c, i) => `<tr><th scope="row">${c}</th><td>${L} ${f2(X[i].c)}</td><td>${L} ${f2(X[i].b)}</td><td>${L} ${f2(X[i].f)}</td><td>${L} ${f2(X[i].k)}</td></tr>`).join('')}</tbody></table>`;
+  }
+  const HOW = [
+    'Files the whole route before setting off. Keeps a chance for each of the 27 complete plans; before each hand, draws one plan and follows it.',
+    'Decides at each fork from what is in view there. Keeps B for each move at each decision point, 12 numbers, and flips a fresh coin at each one.',
+    'Keeps split times along the course. Keeps S for each move, 12 numbers; at a decision point, divides S on a move by S on the move that led there.'
+  ];
+  const FORM = ['reduced normal form', 'behavioral', 'sequence form'];
+  function drawBeans() {
+    $('#beans').innerHTML = [0, 1, 2].map(k => {
+      const r = runs[k], face = r.n ? FACE[ART[k]][r.last > 0 ? 0 : 1] : ART[k];
+      return `<article class="bean" aria-labelledby="bn${k}"><header><img src="characters/bean-${face}.svg" alt="" width="64" height="64"><div><h3 id="bn${k}">${NAMES[k]}</h3><div class="form">${FORM[k]}</div></div></header>
+        <p>${HOW[k]}</p>
+        <p class="stat">${r.n ? `${r.n.toLocaleString('en-US')} hands, average ${sgn(r.sum / r.n)} per hand` : 'No hands yet'}</p>
+        <details name="notebook"><summary>${NAMES[k]}'s notebook</summary>${notebook(k)}</details></article>`;
+    }).join('');
+  }
+  function drawChart() {
+    const svg = $('#chart'), W = 720, H = 300, l = 58, r = 92, t = 16, b = 40;
+    const N = Math.max(10, ...runs.map(x => x.n));
+    const lo = -0.6, hi = 0.4, X = n => l + (W - l - r) * n / N, Y = v => t + (H - t - b) * (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo);
+    let s = `<title id="chartT">Each bean's average winnings per hand so far</title>`;
+    for (let v = lo; v <= hi + 1e-9; v += 0.2) s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${Math.abs(v) < 1e-9 ? '#9aa6ae' : '#e3e8eb'}"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="#3d4f5c">${v.toFixed(1)}</text>`;
+    s += `<text x="${(l + W - r) / 2}" y="${H - 8}" text-anchor="middle" font-size="12" fill="#3d4f5c">hands played by each bean</text><text x="${l}" y="${H - 22}" font-size="11" fill="#3d4f5c">0</text><text x="${W - r}" y="${H - 22}" text-anchor="end" font-size="11" fill="#3d4f5c">${N.toLocaleString('en-US')}</text>`;
+    s += `<text transform="translate(14 ${(t + H - b) / 2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#3d4f5c">average per hand ($)</text>`;
+    if (predicted && runs.some(x => x.n >= 1000)) {
+      const vs = [0, 1, 2].map(valueOf);
+      vs.forEach((v, k) => { s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#A31F34" stroke-width="1.5"${k ? ` stroke-dasharray="${k === 1 ? '10 6' : '3 5'}"` : ''}/>`; });
+      $('#keyLong').hidden = false;
+    }
+    runs.forEach((x, k) => {
+      if (!x.pts.length) return;
+      s += `<polyline fill="none" stroke="${COLORS[k]}" stroke-width="2.5"${DASH[k] ? ` stroke-dasharray="${DASH[k]}"` : ''} points="${x.pts.map(([n, v]) => `${X(n).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}"/>`;
+      const [n, v] = x.pts[x.pts.length - 1];
+      s += `<text x="${X(n) + 6}" y="${Y(v) + 4 + (k - 1) * 13}" font-size="12" font-weight="700" fill="${COLORS[k]}">${NAMES[k]}</text>`;
+    });
+    svg.innerHTML = s;
+  }
+  function verdict() {
+    if (!runs.some(x => x.n >= 1000)) { $('#verdict').textContent = ''; return; }
+    const vs = [0, 1, 2].map(valueOf), same = Math.max(...vs) - Math.min(...vs) < 1e-9;
+    const yours = {same: 'that all three would end up about the same', pilot: "that Pilot's would stand apart", racer: "that Racer's would stand apart", all: 'that all three would differ'}[predicted];
+    $('#verdict').textContent = same
+      ? `You predicted ${yours}. Computed from each notebook, the long-run value is ${sgn(vs[0])} per hand for all three: every ending is reached with the same chance whichever form holds the strategy.`
+      : `Long-run values computed from each notebook: Pilot ${sgn(vs[0])}, Scout ${sgn(vs[1])}, Racer ${sgn(vs[2])} per hand. Only a bean whose notebook now holds a different strategy has moved.`;
+    $('#change').hidden = false;
+  }
+  function status() {
+    $('#status').textContent = runs[0].n ? runs.map((x, k) => `${NAMES[k]} ${sgn(x.sum / x.n)}`).join(', ') + ` per hand after ${runs[0].n.toLocaleString('en-US')} hands each.` : (predicted ? 'Ready. Play some hands.' : 'Choose a prediction to start the match.');
+  }
+  function play(n) {
+    for (let k = 0; k < 3; k++) {
+      const x = runs[k], step = Math.max(1, Math.round((x.n + n) / 300));
+      for (let j = 0; j < n; j++) {
+        const w = playHand(k, books[k], x.n);
+        x.sum += w; x.n++; x.last = w;
+        if (x.n % step === 0 || j === n - 1) x.pts.push([x.n, x.sum / x.n]);
+      }
+    }
+    drawBeans(); drawChart(); status(); verdict();
+  }
+
+  /* ---------- controls ---------- */
+  document.querySelectorAll('input[name=pred]').forEach(r => r.addEventListener('change', () => {
+    predicted = r.value; document.querySelectorAll('[data-n]').forEach(b => b.disabled = false); status();
+  }));
+  document.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => play(+b.dataset.n)));
+  $('#reset').addEventListener('click', () => { books = base.slice(); reset(); drawBeans(); drawChart(); status(); $('#verdict').textContent = ''; $('#keyLong').hidden = true; });
+  // the change panel works in B numbers; the chosen bean rewrites them into its own form
+  const SL = [];
+  CARDS.forEach((c, i) => {
+    SL.push({id: 'ck' + i, label: `Holding ${c}: chance to check first`, v: START.check[i]});
+    SL.push({id: 'cl' + i, label: `Holding ${c}: chance to call a bet after checking`, v: START.call[i]});
+  });
+  $('#sliders').innerHTML = SL.map(x => `<label for="${x.id}">${x.label}<output id="${x.id}o">${x.v.toFixed(1)}</output><input type="range" id="${x.id}" min="0" max="1" step="0.1" value="${x.v}"></label>`).join('');
+  SL.forEach(x => $('#' + x.id).addEventListener('input', e => { $('#' + x.id + 'o').textContent = (+e.target.value).toFixed(1); }));
+  $('#apply').addEventListener('click', () => {
+    const k = +$('#who').value, check = CARDS.map((_, i) => +$('#ck' + i).value), call = CARDS.map((_, i) => +$('#cl' + i).value);
+    books[k] = fresh(check, call)[k];
+    reset(); drawBeans(); drawChart(); status(); $('#verdict').textContent = ''; $('#keyLong').hidden = true;
+    $('#status').textContent = `${NAMES[k]} rewrote its notebook. The match starts over; play again.`;
+  });
+
+  drawBeans(); drawChart(); status();
+})();
+</script>
+</body>
+</html>

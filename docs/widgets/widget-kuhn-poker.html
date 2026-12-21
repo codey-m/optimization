@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play Kuhn poker</title>
+<!--
+  Staged widget, 2026-12-21, first playable. Not wired into any course. Decision-Making 4x, Lecture 4.3 (Gabriele,
+  "Extensive-form games", one recording, qd7aHA3CEw8). One source, five placements (Cody, 2026-12-21):
+    stop 1, after the rules of Kuhn poker (transcript 0:09:34 to 0:10:44): plain play, no tree.
+      https://codey-m.github.io/optimization/widgets/widget-kuhn-poker.html
+    stop 2, after the game tree and its information sets (0:10:44 to about 0:16:14): play, then see each finished
+      hand's place on the tree. Layers are set by the page URL, never by the learner (LAYER below):
+      ?layer=0 (default) plain play; ?layer=1 adds the tree after each hand, with the path and the information sets
+      the hand passed through; ?layer=2 adds a variations explorer below the game: Kuhn poker and the lecture's three
+      variations (1: the dealer shows player 1 player 2's card; 2: player 2 never sees their card; 3: player 1 sees
+      their card only after checking). For each, the learner answers the lecture's three questions (which nodes share
+      an information set with the leftmost top player-1 node, leftmost player-2 node, leftmost bottom player-1 node)
+      by marking nodes, checks, and then sees every set labeled (player 1: A to N, player 2: U to Z, no J, Q, K) with
+      each player's partition listed.
+      https://codey-m.github.io/optimization/widgets/widget-kuhn-poker.html?layer=1
+    stop 3, a break at 20:15, after variation 3 is posed and before its answer (20:33 in the captions): ?layer=2.
+    stop 4, after 41:46 (Cody), once the product of player 1's own variables has been shown and before Kuhn's theorem:
+      ?layer=3, behavioral. After each hand, the learner's own decision problem (information sets as single nodes,
+      black squares the learner's decision points, white squares Ace's moves, as in the lecture) with the
+      learner's behavioral strategy as played so far on each edge (B, green: share of visits where they chose that
+      move) and the hand's reach for the learner as a product of B numbers along the path.
+    stop 5, after 54:03 (Cody), once expected utility is linear in the sequence form: ?layer=4,
+      sequence form. The same tree with S (red) on each edge: the product of B numbers from the top down to it; a
+      table shows S summing at each decision point to the S number entering it (1 at a first decision), and the
+      hand's reach is read off the last S number. As player 2, every decision point is a first decision, so S = B.
+    Layers 3 and 4 show only the learner's own numbers, never Ace's strategy.
+    Predict first (WP-3): layers 0, 1, 3 and 4 ask one question before the first move, and the play buttons wait for
+    an answer, which then stays fixed. Layer 0: will Ace ever bet holding the jack (tally of Ace's chances and bets).
+    Layer 1: once you have seen Ace's move, how many nodes could you be at (the ring's size, 2). Layer 3: what do the
+    B numbers at one decision point add up to (1, set beside that point's share of hands). Layer 4: as player 1, what
+    do S on fold and call add up to (S on check, the flow); as player 2, how do S and B compare (equal). Each verdict is
+    computed from the hands played. Layer 2's explorer asks its own questions.
+  Rules as the lecture states them: ante $1 each, one card each from J, Q, K; player 1 checks or bets $1; after a check
+  player 2 checks (showdown) or bets, and player 1 then folds or calls; after a bet player 2 folds or calls. Payoffs on
+  the tree are player 1's, as in the lecture.
+  Embed heights (measured 2026-12-21 in iframes 360 to 900 px wide, longest state of each layer, 40 px margin, allowing up
+  to 100 px of course chrome beside the frame; iframe style max-width:880px):
+    layer 0  height:clamp(1010px, calc(1355px - (100vw - 460px) * 1.04), 1355px)
+    layer 1  height:clamp(1760px, calc(2307px - (100vw - 460px) * 2.22), 2307px)
+    layer 2  height:clamp(1513px, calc(1941px - (100vw - 460px) * 1.27), 1941px)
+    layer 3  height:clamp(1922px, calc(2496px - (100vw - 460px) * 1.84), 2496px)   (table open)
+    layer 4  height:clamp(2104px, calc(2882px - (100vw - 460px) * 2.49), 2882px)   (table open)
+  The layout does not grow as the learner plays: the hand log is one scrolling row, the tree is drawn from the start
+  (layers 1 and 2), and layer 2 puts the explorer and the game on two tabs (explorer first).
+  The opponent is Ace, the Optimization cast's card-playing bean (Cody, 2026-12-21; art from
+  _workfiles/characters/, copied to widgets/characters/). Ace's face follows Ace's own moment: default while playing,
+  sly after a bluff that made the learner fold, pleased after another win, surprised after a loss.
+  Ace plays a fixed equilibrium of Kuhn poker. As player 2 (unique): K bets and calls; Q checks after a check
+  and calls a bet 1/3 of the time; J bets after a check 1/3 of the time and folds to a bet. As player 1 (alpha = 1/6):
+  J bets 1/6 and folds to a bet; Q checks and calls a bet 1/2; K bets 1/2 and calls. Game value -1/18 for player 1.
+  The widget never names the strategy or its value to the learner (equilibrium in EFGs comes later in the lecture).
+  The tree's layout is our own (deals ordered JQ, JK, QJ, QK, KJ, KQ so player 1's information sets sit side by side),
+  not a copy of the lecture's figure.
+  Checks written to <body>: data-check-value (the two strategies give player 1 exactly -1/18), data-check-indiff
+  (every pure player-1 strategy earns at most -1/18 against the player-2 strategy), data-check-leaves (30 leaves,
+  12 player-1 nodes in 6 information sets, 12 player-2 nodes in 6 information sets), data-check-variants (set
+  counts per player: Kuhn 6/6, variation 1 12/6, variation 2 6/2, variation 3 4/6, each set one player's nodes).
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--red:#A31F34;--p2:#1864ab;--p2bg:#e1ecf8;--felt:#f6f4f4;--focus:#1d5fb4;--iset:#d9dee2}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:60rem;margin:0 auto;padding:clamp(1rem,4vw,2rem)}
+  h1{font-size:clamp(1.4rem,3vw,1.9rem);line-height:1.2;margin:0 0 .5rem}
+  h2{font-size:1.1rem;margin:1.2rem 0 .4rem}
+  p{margin:.4rem 0}
+  .prompt{max-width:70ch;color:var(--mute)}
+  button{font:inherit;min-height:44px;padding:.35rem .95rem;border-radius:.45rem;border:1px solid var(--red);background:#fff;color:var(--red);cursor:pointer}
+  button.primary{background:var(--red);color:#fff}
+  button[aria-pressed=true]{background:var(--red);color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.6rem 0}
+  .bar .sp{flex:1}
+  .table{border:1px solid var(--line);border-radius:.8rem;background:var(--felt);padding:1rem;display:grid;grid-template-columns:1fr auto 1fr;gap:1rem;align-items:center}
+  .seat{text-align:center}
+  .seat .who{font-weight:700}
+  .seat .who.you{color:var(--red)} .seat .who.them{color:var(--p2)}
+  .card{display:inline-flex;align-items:center;justify-content:center;width:4.2rem;height:5.8rem;margin:.4rem auto;border-radius:.5rem;border:2px solid var(--ink);background:#fff;font:700 2rem/1 Georgia,serif}
+  .card.down{background:repeating-linear-gradient(45deg,#7a1627 0 6px,#A31F34 6px 12px);border-color:#5c0f1d;color:#fff;font-size:1.4rem}
+  .card .nm{display:block}
+  .bean{display:block;margin:0 auto -.2rem;width:72px;height:72px}
+  .pot{text-align:center;min-width:8rem}
+  .pot .amt{font-size:1.5rem;font-weight:700}
+  .acts{margin-top:.8rem;min-height:44px}
+  #say{font-weight:600;min-height:3.2em;margin:.6rem 0 0}
+  .log{list-style:none;padding:.1rem 0 .4rem;margin:.3rem 0;display:flex;flex-wrap:nowrap;gap:.35rem;overflow-x:auto;min-height:48px}
+  .log li{flex:none}
+  .log .none{color:var(--mute);padding:.4rem 0}
+  .tabs{display:flex;gap:.4rem;border-bottom:2px solid var(--red);margin:.8rem 0 .4rem}
+  .tabs button[role=tab]{border-radius:.45rem .45rem 0 0;border-bottom:0}
+  .tabs button[aria-selected=true]{background:var(--red);color:#fff}
+  .log button{min-height:36px;padding:.15rem .55rem;font-size:.9rem;border-color:var(--line);color:var(--ink)}
+  .log button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+  .score{font-variant-numeric:tabular-nums}
+  #treebox{margin-top:.6rem}
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:.7rem;background:#fff}
+  svg{display:block;min-width:760px;width:100%;height:auto}
+  .key{font-size:.9rem;color:var(--mute);display:flex;flex-wrap:wrap;gap:.3rem 1.1rem;margin:.5rem 0}
+  .key svg{display:inline-block;min-width:0;width:auto;vertical-align:-3px;margin-right:.3rem}
+  #treeText{max-width:70ch}
+  .goal{margin:.4rem 0;padding:.6rem .9rem;border-left:4px solid var(--red);background:#f6f4f4;max-width:70ch}
+  #vAsk,#vVerdict{max-width:70ch}
+  .pick{cursor:pointer;outline:none}
+  .pick:focus-visible .hit{stroke:#1d5fb4;stroke-width:3}
+  svg.dtree{min-width:640px}
+  .note{font-size:.9rem;color:var(--mute);max-width:70ch}
+  table.dp{border-collapse:collapse;font-size:.92rem;margin:.4rem 0}
+  table.dp th,table.dp td{padding:.25rem .5rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  ul.part{margin:.2rem 0 .6rem;padding-left:1.2rem;columns:2 18rem;font-size:.95rem}
+  #predict{border:1px solid var(--line);border-radius:.7rem;padding:.5rem .9rem .7rem;margin:.6rem 0;max-width:70ch}
+  #predict legend{font-weight:700;padding:0 .3rem}
+  #predict label{display:flex;gap:.5rem;align-items:flex-start;margin:.25rem 0;cursor:pointer}
+  #predict input{margin-top:.35rem}
+  #pVerdict{margin:.4rem 0 0}
+  #pVerdict:empty{display:none}
+  .sr{position:absolute;left:-9999px}
+  [hidden]{display:none!important}
+  @media (max-width:520px){.table{grid-template-columns:1fr 1fr}.pot{grid-column:1/-1;order:3}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Play Kuhn poker</h1>
+  <p class="prompt">Three cards, J, Q and K. Each player antes $1 and is dealt one card face down. Player 1 checks or bets $1. After a check, player 2 checks (showdown) or bets, and player 1 then folds or calls. After a bet, player 2 folds or calls. At a showdown the higher card takes the pot. You play against Ace, a bean who mixes their choices at random.</p>
+
+  <div class="tabs" role="tablist" aria-label="Activity" id="tabs" hidden>
+    <button type="button" role="tab" id="tabEx" aria-controls="explore" aria-selected="true">Explore the variations</button>
+    <button type="button" role="tab" id="tabPlay" aria-controls="playPanel" aria-selected="false" tabindex="-1">Play a hand</button>
+  </div>
+
+  <div id="playPanel" role="tabpanel" aria-labelledby="tabPlay">
+  <div class="bar" role="group" aria-label="Choose your seat">
+    <span>Your seat:</span>
+    <button type="button" data-seat="0" aria-pressed="true">Player 1</button>
+    <button type="button" data-seat="1" aria-pressed="false">Player 2</button>
+    <span class="sp"></span>
+    <span class="score" id="score"></span>
+  </div>
+
+  <fieldset id="predict" hidden>
+    <legend id="pAsk"></legend>
+    <div id="pOpts"></div>
+    <p id="pVerdict" role="status" aria-live="polite"></p>
+  </fieldset>
+
+  <div class="table" id="table">
+    <div class="seat"><div class="who you">You, <span id="youSeat">player 1</span></div><div class="card" id="youCard" aria-label="Your card"></div><div id="youStack" class="score"></div></div>
+    <div class="pot"><div>Pot</div><div class="amt" id="pot">$0</div><div id="hist" class="score"></div></div>
+    <div class="seat"><img class="bean" id="ace" src="characters/bean-ace.svg" alt="" width="72" height="72"><div class="who them">Ace, <span id="themSeat">player 2</span></div><div class="card down" id="themCard" aria-label="Ace's card, face down">?</div><div id="themStack" class="score"></div></div>
+  </div>
+  <p id="say" role="status" aria-live="polite"></p>
+  <div class="bar acts" id="acts"></div>
+
+  <div id="logbox">
+    <h2 id="logH">Hands played</h2>
+    <ul class="log" id="log"><li class="none">No hands yet.</li></ul>
+  </div>
+
+  <section id="treebox" hidden aria-labelledby="treeH">
+    <h2 id="treeH">Where this hand went on the tree</h2>
+    <div class="key" aria-hidden="true">
+      <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#fff" stroke="#182632" stroke-width="2" stroke-dasharray="3 2"/></svg>deal (nature)</span>
+      <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#182632"/></svg>player 1 acts</span>
+      <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#fff" stroke="#182632" stroke-width="2"/></svg>player 2 acts</span>
+      <span><svg width="22" height="16"><rect x="1" y="3" width="20" height="10" rx="5" fill="#d9dee2"/></svg>information set (player 2's are dashed arcs)</span>
+      <span><svg width="22" height="16"><line x1="1" y1="8" x2="21" y2="8" stroke="#A31F34" stroke-width="4"/></svg>this hand's path</span>
+      <span><svg width="22" height="16"><line x1="1" y1="8" x2="21" y2="8" stroke="#1864ab" stroke-width="3" stroke-dasharray="5 4"/></svg>Ace's information set</span>
+      <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#A31F34" stroke-width="2.5" stroke-dasharray="2.5 2"/></svg>where you might have been</span>
+    </div>
+    <div class="scroll"><svg id="tree" role="img" aria-labelledby="treeH" aria-describedby="treeText"></svg></div>
+    <p class="key">Numbers at the bottom are player 1's winnings.</p>
+    <div id="treeText"></div>
+  </section>
+
+  <section id="dpbox" hidden aria-labelledby="dpH">
+    <h2 id="dpH"></h2>
+    <div class="key" aria-hidden="true">
+      <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#fff" stroke="#182632" stroke-width="2" stroke-dasharray="3 2"/></svg>your card is dealt</span>
+      <span><svg width="16" height="16"><rect x="2" y="2" width="12" height="12" fill="#182632"/></svg>your decision point (one information set)</span>
+      <span><svg width="16" height="16"><rect x="2" y="2" width="12" height="12" fill="#fff" stroke="#182632" stroke-width="2"/></svg>Ace moves</span>
+      <span><svg width="22" height="16"><line x1="1" y1="8" x2="21" y2="8" stroke="#182632" stroke-width="4"/></svg>this hand</span>
+    </div>
+    <p class="note" id="dpKey"></p>
+    <div class="scroll"><svg id="dtree" class="dtree" role="img" aria-labelledby="dpH" aria-describedby="dpText"></svg></div>
+    <div id="dpText"></div>
+    <details><summary>Every number on the tree, as a table</summary><table class="dp" id="dpTable"></table></details>
+  </section>
+  </div>
+
+  <section id="explore" hidden role="tabpanel" aria-labelledby="exH">
+    <h2 id="exH">Change the rules, redraw the information sets</h2>
+    <div class="bar" role="group" aria-label="Choose the rules">
+      <button type="button" data-var="kuhn" aria-pressed="true">Kuhn poker</button>
+      <button type="button" data-var="v1" aria-pressed="false">Variation 1</button>
+      <button type="button" data-var="v2" aria-pressed="false">Variation 2</button>
+      <button type="button" data-var="v3" aria-pressed="false">Variation 3</button>
+    </div>
+    <p class="goal" id="vRule"></p>
+    <p id="vAsk"></p>
+    <div class="scroll"><svg id="vtree" role="group" aria-labelledby="exH" aria-describedby="vAsk"></svg></div>
+    <div class="bar">
+      <button type="button" class="primary" id="vCheck">Check my set</button>
+      <button type="button" class="primary" id="vNext" hidden>Next question</button>
+      <button type="button" id="vAll">Show every information set</button>
+    </div>
+    <p id="vVerdict" role="status" aria-live="polite"></p>
+    <div id="vParts"></div>
+  </section>
+
+  <noscript><p>This activity needs JavaScript.</p></noscript>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const LAYER = Math.max(0, Math.min(4, parseInt(new URLSearchParams(location.search).get('layer'), 10) || 0));
+  const TREE = LAYER === 1 || LAYER === 2, PARTITION = LAYER === 2, DECISION = LAYER >= 3, SEQ = LAYER === 4;
+  const SHOW = () => TREE ? drawTree() : DECISION ? drawDecision() : null;
+  const NAMES = ['J', 'Q', 'K'];
+  const FULL = {J: 'jack', Q: 'queen', K: 'king'};
+  const DEALS = [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]];   // [player 1 card, player 2 card]
+  const ACT = {c: 'check', b: 'bet', f: 'fold', k: 'call'};
+
+  /* ---------- the game ---------- */
+  // histories: '' P1; 'c' P2; 'b' P2; 'cb' P1; terminals 'cc','cbf','cbk','bf','bk'
+  const actor = h => (h === '' || h === 'cb') ? 0 : (h === 'c' || h === 'b') ? 1 : -1;
+  const legal = h => (h === '' || h === 'c') ? ['c', 'b'] : ['f', 'k'];
+  function payoff1(h, d) {                      // player 1's winnings at a terminal
+    const hi = d[0] > d[1] ? 1 : -1;
+    return {cc: hi, cbf: -1, cbk: 2 * hi, bf: 1, bk: 2 * hi}[h];
+  }
+  const TERM = ['cc', 'cbf', 'cbk', 'bf', 'bk'];
+  // the computer's probability of the aggressive move (bet or call) at each information set
+  const A = 1 / 6;
+  const STRAT = [
+    {'': [A, 0, 3 * A], 'cb': [0, A + 1 / 3, 1]},          // player 1, by card J,Q,K
+    {'c': [1 / 3, 0, 1], 'b': [0, 1 / 3, 1]}                 // player 2
+  ];
+  function compMove(p, h, card) {
+    const pr = STRAT[p][h][card], agg = h === '' || h === 'c' ? 'b' : 'k', pas = h === '' || h === 'c' ? 'c' : 'f';
+    return Math.random() < pr ? agg : pas;
+  }
+
+  /* ---------- checks (computed, WP-7) ---------- */
+  function value(s1) {                       // player 1's expected winnings, s1 in STRAT[0] shape, against STRAT[1]
+    let v = 0;
+    for (const d of DEALS) {
+      const pb = s1[''][d[0]], q = s1['cb'][d[0]], s2c = STRAT[1]['c'][d[1]], s2b = STRAT[1]['b'][d[1]];
+      const ev = (1 - pb) * ((1 - s2c) * payoff1('cc', d) + s2c * ((1 - q) * payoff1('cbf', d) + q * payoff1('cbk', d)))
+               + pb * ((1 - s2b) * payoff1('bf', d) + s2b * payoff1('bk', d));
+      v += ev / 6;
+    }
+    return v;
+  }
+  {
+    const v = value(STRAT[0]);
+    document.body.dataset.checkValue = Math.abs(v + 1 / 18) < 1e-12 ? 'ok' : 'fail:' + v;
+    let worst = -Infinity;                    // best pure player-1 reply, 2^3 * 2^3 plans
+    for (let m = 0; m < 64; m++) {
+      const s = {'': [0, 1, 2].map(i => (m >> i) & 1), 'cb': [0, 1, 2].map(i => (m >> (i + 3)) & 1)};
+      worst = Math.max(worst, value(s));
+    }
+    document.body.dataset.checkIndiff = worst <= -1 / 18 + 1e-12 ? 'ok' : 'fail:' + worst;
+  }
+
+  /* ---------- state ---------- */
+  let seat = 0, deal, hist, hands = [], net = 0, view = -1, intro = '';
+  const P = n => (n < 0 ? '−$' : '$') + Math.abs(n);
+
+  function newHand() {
+    deal = DEALS[Math.floor(Math.random() * 6)];
+    hist = '';
+    view = -1;
+    intro = seat === 0 ? `You hold the ${FULL[NAMES[deal[0]]]}. You act first.` : `You hold the ${FULL[NAMES[deal[1]]]}. Ace acts first.`;
+    say(intro);
+    advance();
+  }
+  function advance() {
+    if (actor(hist) === -1) return finish();
+    if (actor(hist) !== seat) {
+      const m = compMove(actor(hist), hist, deal[actor(hist)]);
+      hist += m;
+      return advance();
+    }
+    render();
+  }
+  function play(m) { record(m); hist += m; advance(); }
+
+  function narrate(h, upto) {
+    const who = i => (i === seat ? 'You' : 'Ace');
+    const lines = [];
+    for (let i = 0; i < (upto ?? h.length); i++) {
+      const pre = h.slice(0, i), m = h[i];
+      lines.push(`${who(actor(pre))} ${ACT[m] === 'check' ? 'checked' : ACT[m] === 'bet' ? 'bet $1' : ACT[m] === 'fold' ? 'folded' : 'called'}.`);
+    }
+    return lines.join(' ');
+  }
+  function finish() {
+    const v1 = payoff1(hist, deal), mine = seat === 0 ? v1 : -v1;
+    net += mine;
+    const show = !hist.endsWith('f');
+    hands.push({deal: deal.slice(), hist, seat, mine});
+    let end = narrate(hist) + ' ';
+    end += show ? `Showdown: the ${FULL[NAMES[deal[seat]]]} against the ${FULL[NAMES[deal[1 - seat]]]}. ` : '';
+    end += mine > 0 ? `You win ${P(mine)}.` : `You lose ${P(-mine)}.`;
+    if (!show) end += ` Ace's card was the ${FULL[NAMES[deal[1 - seat]]]}.`;
+    say(end);
+    render(true);
+    drawLog();
+    if (TREE || DECISION) { view = hands.length - 1; SHOW(); }
+    verdict();
+  }
+
+  // Ace's face follows Ace's own moment, never whether the learner played well
+  function aceFace(done) {
+    if (!done) return 'ace';
+    const ace = 1 - seat, aceBet = [...hist].some((m, i) => m === 'b' && actor(hist.slice(0, i)) === ace);
+    const v1 = payoff1(hist, deal), aceWon = (ace === 0 ? v1 : -v1) > 0;
+    if (aceWon && hist.endsWith('f') && aceBet && deal[ace] < deal[1 - ace]) return 'ace-sly';   // a bluff that worked
+    return aceWon ? 'ace-pleased' : 'ace-surprised';
+  }
+  function say(t) { $('#say').textContent = t; }
+
+  function render(done) {
+    const mine = deal[seat], theirs = deal[1 - seat];
+    $('#youSeat').textContent = seat === 0 ? 'player 1' : 'player 2';
+    $('#themSeat').textContent = seat === 0 ? 'player 2' : 'player 1';
+    $('#youCard').textContent = NAMES[mine];
+    $('#youCard').setAttribute('aria-label', 'Your card: ' + FULL[NAMES[mine]]);
+    const tc = $('#themCard');
+    tc.classList.toggle('down', !done);
+    tc.textContent = done ? NAMES[theirs] : '?';
+    tc.setAttribute('aria-label', done ? "Ace's card: " + FULL[NAMES[theirs]] : "Ace's card, face down");
+    $('#ace').src = 'characters/bean-' + aceFace(done) + '.svg';
+    // money in: ante 1 each, plus bets
+    const inn = [1, 1];
+    for (let i = 0; i < hist.length; i++) { const p = actor(hist.slice(0, i)); if (hist[i] === 'b' || hist[i] === 'k') inn[p] += 1; }
+    $('#pot').textContent = '$' + (inn[0] + inn[1]);
+    $('#youStack').textContent = `put in $${inn[seat]}`;
+    $('#themStack').textContent = `put in $${inn[1 - seat]}`;
+    $('#hist').textContent = hist ? hist.split('').map(m => ACT[m]).join(', ') : 'no moves yet';
+    const acts = $('#acts');
+    acts.innerHTML = '';
+    if (done) {
+      acts.append(btn('Deal the next hand', newHand, true));
+    } else {
+      say(hist ? narrate(hist) + ' Your move.' : intro);
+      for (const m of legal(hist)) acts.append(btn(m === 'b' ? 'Bet $1' : m === 'k' ? 'Call $1' : ACT[m][0].toUpperCase() + ACT[m].slice(1), () => play(m), false));
+      if (ASK() && !guess) { acts.querySelectorAll('button').forEach(b => b.disabled = true); say('Make your prediction above, then play.'); }
+    }
+    $('#score').textContent = hands.length ? `${hands.length} hand${hands.length === 1 ? '' : 's'}, you are ${net >= 0 ? 'up' : 'down'} $${Math.abs(net)}` : '';
+  }
+  function btn(t, f, primary) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (primary) b.className = 'primary'; b.addEventListener('click', f); return b; }
+
+  function drawLog() {
+    $('#logH').textContent = hands.length > 10 ? 'Last 10 hands' : 'Hands played';
+    const ul = $('#log');
+    ul.innerHTML = '';
+    hands.forEach((h, i) => {
+      if (i < hands.length - 10) return;
+      const li = document.createElement('li');
+      const label = `${i + 1}: ${NAMES[h.deal[h.seat]]} vs ${NAMES[h.deal[1 - h.seat]]}, ${h.mine > 0 ? '+' : '−'}$${Math.abs(h.mine)}`;
+      if (TREE || DECISION) {
+        const b = btn(label, () => { view = i; SHOW(); drawLog(); $(TREE ? '#treebox' : '#dpbox').scrollIntoView({block: 'nearest'}); }, false);
+        b.setAttribute('aria-pressed', String(i === view));
+        b.setAttribute('aria-label', `Hand ${i + 1}: you held ${FULL[NAMES[h.deal[h.seat]]]}, Ace held ${FULL[NAMES[h.deal[1 - h.seat]]]}, you ${h.mine > 0 ? 'won' : 'lost'} $${Math.abs(h.mine)}. Show on the tree.`);
+        li.append(b);
+      } else {
+        li.textContent = label;
+        li.style.cssText = 'padding:.15rem .55rem;border:1px solid var(--line);border-radius:.45rem;font-size:.9rem';
+      }
+      ul.append(li);
+    });
+  }
+
+  /* ---------- the tree ---------- */
+  const LW = 30, GAP = 22, W = 6 * 5 * LW + 5 * GAP + 40, Y = [30, 96, 196, 258, 296, 350];
+  function layout() {
+    const nodes = {};                          // key `${d}:${h}`
+    DEALS.forEach((d, i) => {
+      const x0 = 20 + i * (5 * LW + GAP) + LW / 2, s = k => x0 + k * LW;
+      const cb = (s(1) + s(2)) / 2, c = (s(0) + cb) / 2, b = (s(3) + s(4)) / 2, r = (c + b) / 2;
+      const put = (h, x, y) => nodes[i + ':' + h] = {x, y, h, d: i};
+      put('', r, Y[1]); put('c', c, Y[2]); put('b', b, Y[2]); put('cb', cb, Y[4]);
+      put('cc', s(0), Y[3]); put('cbf', s(1), Y[5]); put('cbk', s(2), Y[5]); put('bf', s(3), Y[3]); put('bk', s(4), Y[3]);
+    });
+    const rootX = DEALS.reduce((a, _, i) => a + nodes[i + ':'].x, 0) / 6;
+    return {nodes, root: {x: rootX, y: Y[0]}};
+  }
+  const L = layout();
+  {
+    const leaves = Object.values(L.nodes).filter(n => actor(n.h) === -1).length;
+    const sets = p => new Set(Object.values(L.nodes).filter(n => actor(n.h) === p).map(n => n.h + DEALS[n.d][p])).size;
+    const count = p => Object.values(L.nodes).filter(n => actor(n.h) === p).length;
+    document.body.dataset.checkLeaves = leaves === 30 && count(0) === 12 && sets(0) === 6 && count(1) === 12 && sets(1) === 6 ? 'ok' : 'fail';
+  }
+
+  const NS = 'http://www.w3.org/2000/svg';
+  function el(tag, at, parent, text) { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; parent.append(e); return e; }
+
+  const dn = d => `${NAMES[d[0]]} ${NAMES[d[1]]}`;
+  const WHERE = {'': 'at the start', 'cb': 'facing a bet after checking', 'c': 'after player 1 checks', 'b': 'after player 1 bets'};
+  const decisionNodes = () => Object.values(L.nodes).filter(n => actor(n.h) >= 0);
+
+  // the tree's skeleton; hot(i, h) marks the path, endKey the leaf it ended on
+  function drawBase(svg, hot, endKey) {
+    svg.innerHTML = '';
+    svg.setAttribute('viewBox', `0 0 ${W} 376`);
+    const g = {iset: el('g', {}, svg), edge: el('g', {}, svg), node: el('g', {}, svg), txt: el('g', {'font-size': 11, 'font-family': 'system-ui,sans-serif', fill: '#182632'}, svg)};
+    g.top = el('g', {}, svg);
+    DEALS.forEach((d, i) => {
+      const n = L.nodes[i + ':'], h = hot(i, '');
+      el('line', {x1: L.root.x, y1: L.root.y, x2: n.x, y2: n.y - 9, stroke: h ? '#A31F34' : '#9aa6ae', 'stroke-width': h ? 4 : 1.5}, g.edge);
+      const mx = L.root.x + (n.x - L.root.x) * 0.62, my = L.root.y + (n.y - L.root.y) * 0.62;
+      el('text', {x: mx, y: my - 7, 'text-anchor': 'middle', 'font-weight': h ? 700 : 400, 'font-size': 12, fill: h ? '#A31F34' : '#3d4f5c'}, g.txt, dn(d));
+    });
+    for (const n of decisionNodes()) for (const m of legal(n.h)) {
+      const ch = L.nodes[n.d + ':' + n.h + m], h = hot(n.d, n.h + m);
+      el('line', {x1: n.x, y1: n.y, x2: ch.x, y2: ch.y, stroke: h ? '#A31F34' : '#9aa6ae', 'stroke-width': h ? 4 : 1.5}, g.edge);
+      el('text', {x: (n.x + ch.x) / 2 + (ch.x < n.x ? -3 : 3), y: (n.y + ch.y) / 2 + 3, 'text-anchor': ch.x < n.x ? 'end' : 'start', 'font-size': 10, fill: h ? '#A31F34' : '#3d4f5c', 'font-weight': h ? 700 : 400}, g.txt, ACT[m]);
+    }
+    el('circle', {cx: L.root.x, cy: L.root.y, r: 10, fill: '#fff', stroke: '#182632', 'stroke-width': 2, 'stroke-dasharray': '3 2'}, g.node);
+    el('text', {x: L.root.x - 16, y: L.root.y + 4, 'font-size': 12, 'text-anchor': 'end'}, g.txt, 'deal');
+    for (const n of Object.values(L.nodes)) {
+      const p = actor(n.h);
+      if (p === 0) el('circle', {cx: n.x, cy: n.y, r: 7, fill: '#182632'}, g.node);
+      else if (p === 1) el('circle', {cx: n.x, cy: n.y, r: 7, fill: '#fff', stroke: '#182632', 'stroke-width': 2}, g.node);
+      else {
+        const v = payoff1(n.h, DEALS[n.d]), isEnd = n.d + ':' + n.h === endKey;
+        el('rect', {x: n.x - 11, y: n.y - 2, width: 22, height: 18, rx: 3, fill: isEnd ? '#A31F34' : '#fff', stroke: isEnd ? '#A31F34' : '#9aa6ae'}, g.node);
+        el('text', {x: n.x, y: n.y + 11, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': isEnd ? 700 : 400, fill: isEnd ? '#fff' : '#182632'}, g.txt, (v > 0 ? '+' : '−') + Math.abs(v));
+      }
+      if (p >= 0 && hot(n.d, n.h)) el('circle', {cx: n.x, cy: n.y, r: 11, fill: 'none', stroke: '#A31F34', 'stroke-width': 2.5}, g.node);
+    }
+    return g;
+  }
+
+  // one information set: a band when no other decision node sits between its members, otherwise a chain of arcs
+  function drawSet(g, set, st) {
+    const ns = set.nodes, y = ns[0].y, sameRow = ns.every(n => n.y === y);
+    const lo = Math.min(...ns.map(n => n.x)), hi = Math.max(...ns.map(n => n.x));
+    const between = decisionNodes().some(n => n.y === y && n.x > lo && n.x < hi && !ns.includes(n));
+    if (sameRow && !between) {
+      el('rect', {x: lo - 13, y: y - 11, width: hi - lo + 26, height: 22, rx: 11, fill: st.fill}, g.iset);
+      if (st.label) el('text', {x: lo - 17, y: y + 4, 'text-anchor': 'end', 'font-size': 12, 'font-weight': 700, fill: '#3d4f5c'}, g.txt, st.label);
+    } else {
+      for (let k = 1; k < ns.length; k++) {
+        const a = ns[k - 1], b = ns[k], lift = Math.min(62, 24 + (b.x - a.x) * 0.06);
+        el('path', {d: `M${a.x},${a.y - 9} C${a.x},${a.y - lift} ${b.x},${b.y - lift} ${b.x},${b.y - 9}`, fill: 'none', stroke: st.stroke, 'stroke-width': st.width, 'stroke-dasharray': '5 4'}, st.front ? g.edge : g.iset);
+      }
+      if (st.label) for (const n of ns) {
+        const tx = n.x - 21;
+        el('rect', {x: tx - 8, y: n.y - 8, width: 16, height: 16, rx: 3, fill: '#fff', stroke: st.stroke}, g.txt);
+        el('text', {x: tx, y: n.y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#3d4f5c'}, g.txt, st.label);
+      }
+    }
+  }
+
+  /* information partitions: a key per decision node; nodes with equal keys form one information set */
+  const VARIANTS = {
+    kuhn: {name: 'Kuhn poker', rule: 'The rules of Kuhn poker: each player sees only their own card.',
+      key: (p, h, d) => p + h + DEALS[d][p]},
+    v1: {name: 'Variation 1', rule: 'The dealer secretly shows player 1 the card of player 2. Player 2 sees only their own card.',
+      key: (p, h, d) => p === 0 ? p + h + d : p + h + DEALS[d][1]},
+    v2: {name: 'Variation 2', rule: 'Player 2 never looks at their own card. Player 1 sees their own card as usual.',
+      key: (p, h, d) => p === 0 ? p + h + DEALS[d][0] : p + h},
+    v3: {name: 'Variation 3', rule: 'Player 1 may look at their own card only after choosing to check. Player 2 sees their own card as usual.',
+      key: (p, h, d) => p === 0 ? (h === '' ? '0' : p + h + DEALS[d][0]) : p + h + DEALS[d][1]}
+  };
+  const LETTERS = ['ABCDEFGHILMN', 'UVWXYZ'];      // no J, Q or K, which name cards
+  function partition(v) {
+    const by = new Map();
+    for (const n of decisionNodes()) {
+      const p = actor(n.h), k = VARIANTS[v].key(p, n.h, n.d);
+      if (!by.has(k)) by.set(k, {p, nodes: []});
+      by.get(k).nodes.push(n);
+    }
+    const sets = [...by.values()];
+    sets.forEach(s => s.nodes.sort((a, b) => a.x - b.x));
+    const HO = {'': 0, 'c': 1, 'b': 2, 'cb': 3};
+    sets.sort((a, b) => a.p - b.p || HO[a.nodes[0].h] - HO[b.nodes[0].h] || a.nodes[0].x - b.nodes[0].x);
+    const used = [0, 0];
+    sets.forEach(s => s.label = LETTERS[s.p][used[s.p]++]);
+    return sets;
+  }
+  const setOf = (sets, n) => sets.find(s => s.nodes.includes(n));
+  {
+    const want = {kuhn: [6, 6], v1: [12, 6], v2: [6, 2], v3: [4, 6]}, ok = Object.keys(want).every(v => {
+      const s = partition(v);
+      return [0, 1].every(p => s.filter(x => x.p === p).length === want[v][p]) && s.every(x => x.nodes.every(n => actor(n.h) === x.p));
+    });
+    document.body.dataset.checkVariants = ok ? 'ok' : 'fail';
+  }
+
+  function drawTree() {
+    const hand = hands[view], svg = $('#tree');
+    const di = DEALS.findIndex(d => d[0] === hand.deal[0] && d[1] === hand.deal[1]);
+    const g = drawBase(svg, (i, h) => i === di && hand.hist.startsWith(h), di + ':' + hand.hist);
+    const sets = partition('kuhn'), me = hand.seat;
+    const visited = [];                         // decision points this hand passed through
+    for (let i = 0; i < hand.hist.length; i++) visited.push(L.nodes[di + ':' + hand.hist.slice(0, i)]);
+    for (const n of visited) {
+      const s = setOf(sets, n), mine = s.p === me;
+      drawSet(g, s, {fill: mine ? '#f3d9de' : '#d6e4f5', stroke: mine ? '#A31F34' : '#1864ab', width: 3, front: true});
+      if (mine) for (const o of s.nodes) if (o !== n) el('circle', {cx: o.x, cy: o.y, r: 12, fill: 'none', stroke: '#A31F34', 'stroke-width': 2.5, 'stroke-dasharray': '2.5 2'}, g.node);
+    }
+    const myCard = FULL[NAMES[hand.deal[me]]], their = FULL[NAMES[hand.deal[1 - me]]];
+    const parts = [`<p>Hand ${view + 1}. The deal was ${NAMES[hand.deal[0]]} to player 1 and ${NAMES[hand.deal[1]]} to player 2, so the hand ran down the highlighted branch: ${hand.hist.split('').map(m => ACT[m]).join(', ')}, ending at player 1 ${(v => (v > 0 ? '+' : '−') + Math.abs(v))(payoff1(hand.hist, hand.deal))}.</p>`];
+    const yours = visited.filter(n => actor(n.h) === me);
+    yours.forEach((n, k) => {
+      const set = setOf(sets, n).nodes.map(o => dn(DEALS[o.d])).join(' or ');
+      const when = n.h === '' ? 'At your first decision' : n.h === 'cb' ? 'Facing the bet after your check' : n.h === 'c' ? 'After player 1 checked' : 'After player 1 bet';
+      parts.push(k === 0
+        ? `<p>${when}, you held the ${myCard} and could not see the other card, so the deal could have been ${set}. Those nodes form one information set, ringed on the tree. You actually faced the ${their}.</p>`
+        : `<p>${when}, you still could not tell ${set} apart: another information set, ringed on the tree.</p>`);
+    });
+    const theirs = visited.filter(n => actor(n.h) === 1 - me).length;
+    if (theirs) parts.push(`<p>Ace could not see your card either. Ace's information set${theirs > 1 ? 's are' : ' is'} drawn in blue.</p>`);
+    if (!yours.length) parts.push('<p>You made no decision this hand.</p>');
+    $('#treeText').innerHTML = parts.join('');
+    $('#treebox').hidden = false;
+  }
+
+  /* ---------- the variations explorer (layer 2) ---------- */
+  const QUESTIONS = ['0:', '0:c', '0:cb'];       // the leftmost node of each kind, as in the lecture's questions
+  const ex = {v: 'kuhn', st: {}};
+  for (const v in VARIANTS) ex.st[v] = {q: 0, picks: new Set(), done: [], verdict: ''};
+  const nodeName = n => `the player ${actor(n.h) + 1} node for deal ${dn(DEALS[n.d])}, ${WHERE[n.h]}`;
+
+  function drawExplore() {
+    const v = ex.v, S = ex.st[v], sets = partition(v), all = S.q >= QUESTIONS.length;
+    $('#vRule').textContent = VARIANTS[v].rule;
+    document.querySelectorAll('[data-var]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.var === v)));
+    const g = drawBase($('#vtree'), () => false, null);
+    // sets revealed so far, or all of them at the end
+    const shown = all ? sets : S.done.map(k => setOf(sets, L.nodes[k]));
+    for (const s of shown) drawSet(g, s, {fill: 'var(--iset)', stroke: '#6b7a85', width: 2, label: all ? s.label : null});
+    const qn = all ? null : L.nodes[QUESTIONS[S.q]];
+    if (qn) {
+      const p = actor(qn.h);
+      el('circle', {cx: qn.x, cy: qn.y, r: 12, fill: 'none', stroke: '#A31F34', 'stroke-width': 3}, g.top);
+      for (const n of decisionNodes()) if (actor(n.h) === p && n !== qn) {
+        const key = n.d + ':' + n.h, on = S.picks.has(key);
+        const b = el('g', {tabindex: 0, role: 'button', 'aria-pressed': String(on), 'aria-label': 'Mark ' + nodeName(n), class: 'pick'}, g.top);
+        if (on) el('rect', {x: n.x - 12, y: n.y - 12, width: 24, height: 24, rx: 3, fill: 'none', stroke: '#1d5fb4', 'stroke-width': 3}, b);
+        el('circle', {cx: n.x, cy: n.y, r: 14, fill: 'transparent', class: 'hit'}, b);
+        const toggle = () => { on ? S.picks.delete(key) : S.picks.add(key); drawExplore(); const f = [...$('#vtree').querySelectorAll('.pick')].find(x => x.getAttribute('aria-label') === 'Mark ' + nodeName(n)); f && f.focus(); };
+        b.addEventListener('click', toggle);
+        b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+      }
+      $('#vAsk').textContent = `Question ${S.q + 1} of 3. Ringed in red: ${nodeName(qn)}. Which other nodes can player ${p + 1} not tell apart from it? Mark them on the tree (none is a possible answer), then check.`;
+    } else {
+      $('#vAsk').textContent = 'Every information set of this game, labeled. Player 1\'s sets have letters A to N and player 2\'s U to Z.';
+    }
+    $('#vCheck').hidden = all || S.answered;
+    $('#vNext').hidden = all || !S.answered;
+    $('#vAll').hidden = all;
+    $('#vVerdict').textContent = S.verdict;
+    // partition lists
+    if (all) {
+      $('#vParts').innerHTML = [0, 1].map(p => {
+        const items = sets.filter(s => s.p === p).map(s => `<li>${s.label}: ${WHERE[s.nodes[0].h]}, <span style="white-space:nowrap">{${s.nodes.map(n => dn(DEALS[n.d])).join(', ')}}</span></li>`);
+        return `<p>Player ${p + 1}'s information partition, ${items.length} set${items.length === 1 ? '' : 's'}:</p><ul class="part">${items.join('')}</ul>`;
+      }).join('');
+    } else $('#vParts').innerHTML = '';
+  }
+  function checkAnswer() {
+    const S = ex.st[ex.v], sets = partition(ex.v), qn = L.nodes[QUESTIONS[S.q]];
+    const truth = setOf(sets, qn).nodes.filter(n => n !== qn).map(n => n.d + ':' + n.h);
+    const missed = truth.filter(k => !S.picks.has(k)), extra = [...S.picks].filter(k => !truth.includes(k));
+    const name = k => dn(DEALS[L.nodes[k].d]) + ' ' + WHERE[L.nodes[k].h];
+    const who = `Player ${actor(qn.h) + 1}`;
+    let t = missed.length || extra.length ? 'Not quite. ' : 'Right. ';
+    t += truth.length ? `${who} cannot tell this node apart from ${truth.length === 1 ? 'one other' : truth.length + ' others'}: ${truth.map(name).join('; ')}.` : `${who} can tell this node apart from every other: its information set holds this node alone.`;
+    if (extra.length) t += ` ${who} can tell it apart from ${extra.map(name).join('; ')}.`;
+    S.verdict = t; S.answered = true; S.done.push(QUESTIONS[S.q]);
+    drawExplore();
+  }
+  function setupExplore() {
+    $('#explore').hidden = false;
+    document.querySelectorAll('[data-var]').forEach(b => b.addEventListener('click', () => { ex.v = b.dataset.var; drawExplore(); }));
+    $('#vCheck').addEventListener('click', checkAnswer);
+    $('#vNext').addEventListener('click', () => { const S = ex.st[ex.v]; S.q++; S.picks = new Set(); S.answered = false; S.verdict = ''; drawExplore(); });
+    $('#vAll').addEventListener('click', () => { const S = ex.st[ex.v]; S.q = QUESTIONS.length; S.picks = new Set(); S.answered = false; S.verdict = ''; drawExplore(); });
+    drawExplore();
+  }
+
+  /* ---------- your decision problem (layers 3 and 4) ---------- */
+  // Information sets drawn as single nodes, as in the lecture's decision problem: one subtree per card you can hold.
+  const GREEN = '#2b7a3d';
+  let COUNTS = {};                             // `${card}:${history}` -> {move: times you chose it}
+  function record(m) { const k = NAMES[deal[seat]] + ':' + hist; COUNTS[k] = COUNTS[k] || {}; COUNTS[k][m] = (COUNTS[k][m] || 0) + 1; }
+  function beh(c, h, m) {                      // behavioral number: share of visits to (c, h) where you chose m
+    const k = COUNTS[c + ':' + h]; if (!k) return null;
+    const n = Object.values(k).reduce((a, b) => a + b, 0);
+    return n ? (k[m] || 0) / n : null;
+  }
+  function seqf(c, h, m) {                     // sequence-form number: product of your behavioral numbers down to this edge
+    let v = beh(c, h, m); if (v == null) return null;
+    for (let i = 0; i < h.length; i++) if (actor(h.slice(0, i)) === seat) {
+      const b = beh(c, h.slice(0, i), h[i]); if (b == null) return null; v *= b;
+    }
+    return v;
+  }
+  const f2 = v => v == null ? '–' : v.toFixed(2);
+  const DW = 3 * 5 * 46 + 2 * 34 + 40, DY = [34, 104, 200, 290, 366];
+  function dlayout() {
+    const nodes = {};
+    ['J', 'Q', 'K'].forEach((c, i) => {
+      const x0 = 20 + i * (5 * 46 + 34) + 23, s = k => x0 + k * 46;
+      const cb = (s(1) + s(2)) / 2, cc = (s(0) + cb) / 2, b = (s(3) + s(4)) / 2, r = (cc + b) / 2;
+      const put = (h, x, y) => nodes[c + ':' + h] = {x, y, h, c};
+      put('', r, DY[1]); put('c', cc, DY[2]); put('b', b, DY[2]); put('cb', cb, DY[3]);
+      put('cc', s(0), DY[3]); put('cbf', s(1), DY[4]); put('cbk', s(2), DY[4]); put('bf', s(3), DY[3]); put('bk', s(4), DY[3]);
+    });
+    return {nodes, root: {x: DW / 2, y: DY[0]}};
+  }
+  const DL = dlayout();
+  function ownPoints() {                       // your decision points, card by card
+    const out = [];
+    for (const c of ['J', 'Q', 'K']) for (const h of seat === 0 ? ['', 'cb'] : ['c', 'b']) out.push({c, h});
+    return out;
+  }
+  const pointName = (c, h) => `Holding ${c}, ` + ({'': 'first move', 'cb': 'facing a bet after checking', 'c': 'after player 1 checks', 'b': 'after player 1 bets'})[h];
+
+  function drawDecision() {
+    const svg = $('#dtree'), hand = view >= 0 ? hands[view] : null;
+    svg.innerHTML = '';
+    svg.setAttribute('viewBox', `0 0 ${DW} 392`);
+    const gE = el('g', {}, svg), gN = el('g', {}, svg), gT = el('g', {'font-family': 'system-ui,sans-serif', fill: '#182632'}, svg);
+    const hc = hand ? NAMES[hand.deal[seat]] : null;
+    const hot = (c, h) => hand && c === hc && hand.hist.startsWith(h);
+    // the deal of your card
+    for (const c of ['J', 'Q', 'K']) {
+      const n = DL.nodes[c + ':'], on = hot(c, '');
+      el('line', {x1: DL.root.x, y1: DL.root.y, x2: n.x, y2: n.y - 9, stroke: on ? '#182632' : '#9aa6ae', 'stroke-width': on ? 4 : 1.5}, gE);
+      el('text', {x: (DL.root.x + n.x) / 2 + (n.x < DL.root.x ? -8 : n.x > DL.root.x ? 8 : 10), y: (DL.root.y + n.y) / 2, 'text-anchor': n.x < DL.root.x ? 'end' : 'start', 'font-size': 13, 'font-weight': 700}, gT, c);
+    }
+    el('circle', {cx: DL.root.x, cy: DL.root.y, r: 10, fill: '#fff', stroke: '#182632', 'stroke-width': 2, 'stroke-dasharray': '3 2'}, gN);
+    el('text', {x: DL.root.x + 16, y: DL.root.y + 4, 'font-size': 12}, gT, 'your card');
+    // moves
+    for (const n of Object.values(DL.nodes)) {
+      const p = actor(n.h); if (p < 0) continue;
+      for (const m of legal(n.h)) {
+        const ch = DL.nodes[n.c + ':' + n.h + m], on = hot(n.c, n.h + m), mine = p === seat;
+        el('line', {x1: n.x, y1: n.y, x2: ch.x, y2: ch.y, stroke: on ? '#182632' : '#9aa6ae', 'stroke-width': on ? 4 : 1.5}, gE);
+        const left = ch.x < n.x, tx = (n.x + ch.x) / 2 + (left ? -11 : 11), ty = (n.y + ch.y) / 2 - (mine ? 12 : 0), anchor = left ? 'end' : 'start';
+        el('text', {x: tx, y: ty, 'text-anchor': anchor, 'font-size': 11, 'font-weight': on ? 700 : 400, fill: mine ? '#182632' : '#3d4f5c'}, gT, ACT[m]);
+        if (mine) {
+          el('text', {x: tx, y: ty + 13, 'text-anchor': anchor, 'font-size': 11, 'font-weight': 700, fill: GREEN}, gT, 'B ' + f2(beh(n.c, n.h, m)));
+          if (SEQ) el('text', {x: tx, y: ty + 26, 'text-anchor': anchor, 'font-size': 11, 'font-weight': 700, fill: '#A31F34'}, gT, 'S ' + f2(seqf(n.c, n.h, m)));
+        }
+      }
+    }
+    // nodes: your decision points black, the computer's moves white, endings small
+    for (const n of Object.values(DL.nodes)) {
+      const p = actor(n.h);
+      if (p === seat) el('rect', {x: n.x - 8, y: n.y - 8, width: 16, height: 16, fill: '#182632'}, gN);
+      else if (p >= 0) el('rect', {x: n.x - 8, y: n.y - 8, width: 16, height: 16, fill: '#fff', stroke: '#182632', 'stroke-width': 2}, gN);
+      else el('circle', {cx: n.x, cy: n.y, r: 4, fill: hand && n.c === hc && n.h === hand.hist ? '#182632' : '#fff', stroke: '#6b7a85', 'stroke-width': 1.5}, gN);
+      if (p >= 0 && hot(n.c, n.h)) el('rect', {x: n.x - 12, y: n.y - 12, width: 24, height: 24, fill: 'none', stroke: '#182632', 'stroke-width': 2}, gN);
+    }
+
+    // the table: every number on the tree, in text
+    const rows = ownPoints().map(({c, h}) => {
+      const k = COUNTS[c + ':' + h] || {}, n = Object.values(k).reduce((a, b) => a + b, 0);
+      const cells = legal(h).map(m => `${ACT[m]}: ${k[m] || 0} of ${n}, B ${f2(beh(c, h, m))}` + (SEQ ? `, S ${f2(seqf(c, h, m))}` : '')).join('; ');
+      let flow = '';
+      if (SEQ) {
+        const own = []; for (let i = 0; i < h.length; i++) if (actor(h.slice(0, i)) === seat) own.push([h.slice(0, i), h[i]]);
+        const into = own.length ? seqf(c, own[own.length - 1][0], own[own.length - 1][1]) : 1;
+        const sum = legal(h).map(m => seqf(c, h, m)); const tot = sum.some(v => v == null) ? null : sum.reduce((a, b) => a + b, 0);
+        flow = `<td>${f2(tot)} = ${own.length ? `S on ${ACT[own[own.length - 1][1]]}, ${f2(into)}` : '1, a first decision'}</td>`;
+      }
+      return `<tr><th scope="row">${pointName(c, h)}</th><td>${cells}</td>${flow}</tr>`;
+    }).join('');
+    $('#dpTable').innerHTML = `<thead><tr><th scope="col">Decision point</th><th scope="col">Your choices so far</th>${SEQ ? '<th scope="col">S numbers here add up to</th>' : ''}</tr></thead><tbody>${rows}</tbody>`;
+
+    // reading of the hand
+    let t;
+    if (!hand) t = `<p>Play a hand. Each time you choose, the numbers at that decision point update.</p>`;
+    else {
+      const own = []; for (let i = 0; i < hand.hist.length; i++) if (actor(hand.hist.slice(0, i)) === seat) own.push([hand.hist.slice(0, i), hand.hist[i]]);
+      const bs = own.map(([h, m]) => beh(hc, h, m)), prod = bs.reduce((a, b) => a * b, 1);
+      const names = own.map(([h, m]) => ACT[m]);
+      t = `<p>Hand ${view + 1}: you held ${hc}, and the hand went ${hand.hist.split('').map(m => ACT[m]).join(', ')}. The thick path shows it.</p>`;
+      if (!own.length) t += '<p>You made no decision this hand.</p>';
+      else if (!SEQ) t += own.length === 1
+        ? `<p>Under your play so far, your part of the chance of reaching this ending is your B number on ${names[0]}: ${f2(prod)}.</p>`
+        : `<p>Under your play so far, your part of the chance of reaching this ending is ${bs.map(f2).join(' × ')} = ${f2(prod)}: a product of your own B numbers, on ${names.join(' then ')}.</p>`;
+      else t += `<p>Under your play so far, your part of the chance of reaching this ending is the S number on your last move, ${names[names.length - 1]}: ${f2(seqf(hc, own[own.length - 1][0], own[own.length - 1][1]))}.` + (own.length > 1 ? ` It already holds the product ${bs.map(f2).join(' × ')}.</p>` : '</p>');
+    }
+    $('#dpText').innerHTML = t;
+    $('#dpbox').hidden = false;
+  }
+
+  /* ---------- prediction before play (WP-3) ---------- */
+  // Layers 0, 1, 3 and 4 ask before the first move; the play buttons wait for an answer. Layer 2's explorer asks its own
+  // questions. The verdict is computed from the hands played, and the answer stays fixed once given.
+  let guess = null;
+  const ASK = () => LAYER !== 2;
+  function prompts() {
+    if (LAYER === 0) return {ask: 'Before you play: when Ace holds the jack, the lowest card, will Ace ever bet?', opts: [
+      ['never', 'Never: a bet with the jack loses whenever it is called'], ['some', 'Sometimes'], ['always', 'Every time Ace has the chance']]};
+    if (LAYER === 1) return {ask: "Before you play: once you have seen Ace's move, how many nodes of the tree could you be at when you decide?", opts: [
+      ['1', "One: Ace's move tells you which card Ace holds"], ['2', 'Two'], ['3', 'Three'], ['6', 'Six: one for every deal']]};
+    if (LAYER === 3) return {ask: 'Before you play: at any one of your decision points, what will your B numbers there add up to?', opts: [
+      ['one', '1'], ['share', 'The share of all your hands that reached that point'], ['depends', 'It depends on how you play']]};
+    if (seat === 0) return {ask: 'Before you play: holding one card, you check, Ace bets, and you fold or call. What will your S numbers on fold and call add up to?', opts: [
+      ['one', '1, as B numbers do'], ['check', 'Your S number on check, with that card'], ['share', 'The share of all your hands that reached that point']]};
+    return {ask: 'Before you play: as player 2, how will your S numbers compare with your B numbers?', opts: [
+      ['same', 'The same'], ['smaller', 'Smaller'], ['larger', 'Larger']]};
+  }
+  function setupPredict() {
+    const {ask, opts} = prompts();
+    $('#pAsk').textContent = ask;
+    $('#pOpts').innerHTML = opts.map(([v, t]) => `<label><input type="radio" name="guess" value="${v}"${guess === v ? ' checked' : ''}${guess ? ' disabled' : ''}> <span>${t}</span></label>`).join('');
+    $('#pOpts').querySelectorAll('input').forEach(r => r.addEventListener('change', () => {
+      guess = r.value;
+      $('#pOpts').querySelectorAll('input').forEach(x => x.disabled = true);
+      render(); verdict();
+    }));
+    $('#predict').hidden = false;
+    verdict();
+  }
+  const yourPick = () => { const o = prompts().opts.find(([v]) => v === guess); return o ? `You predicted: ${o[1].split(':')[0]}.` : ''; };
+  function verdict() {
+    if (!ASK()) return;
+    const out = $('#pVerdict');
+    if (!guess) { out.textContent = ''; return; }
+    let t = '';
+    if (LAYER === 0) {
+      let n = 0, m = 0, first = -1;
+      hands.forEach((h, i) => {
+        const ace = 1 - h.seat; if (h.deal[ace] !== 0) return;
+        const chance = ace === 0 || h.hist[0] === 'c'; if (!chance) return;
+        n++; if (ace === 0 ? h.hist[0] === 'b' : h.hist.startsWith('cb')) { m++; if (first < 0) first = i + 1; }
+      });
+      if (!n) t = 'Ace has not yet held the jack with a chance to bet. Keep playing.';
+      else if (!m) t = `Ace has held the jack ${n} time${n === 1 ? '' : 's'} with a chance to bet and has not bet yet. Keep playing.`;
+      else t = `Ace has held the jack ${n} time${n === 1 ? '' : 's'} with a chance to bet and bet ${m} of them, first in hand ${first}` + (m === n ? '.' : ': sometimes, not every time.') + ' With the jack, a bet wins only when the other player folds.';
+      t += ' ' + yourPick();
+    } else if (LAYER === 1) {
+      const i = hands.findIndex(h => h.seat === 1 || h.hist.length === 3);
+      if (i < 0) t = "Keep playing until you decide after one of Ace's moves.";
+      else {
+        const h = hands[i], dh = h.seat === 0 ? 'cb' : h.hist[0];
+        const ring = Object.values(L.nodes).filter(n => n.h === dh && DEALS[n.d][seat] === h.deal[seat]);
+        t = `In hand ${i + 1} you decided after ${h.seat === 0 ? 'you checked and Ace bet' : 'Ace ' + (dh === 'c' ? 'checked' : 'bet')}. The ring on the tree there holds ${ring.length} nodes: ${ring.map(n => NAMES[DEALS[n.d][0]] + ' ' + NAMES[DEALS[n.d][1]]).join(' and ')}. Ace's move is not Ace's card: the tree has the same move for each card Ace could hold. ` + yourPick();
+      }
+    } else if (LAYER === 3) {
+      let best = null;
+      for (const {c, h} of ownPoints()) { const k = COUNTS[c + ':' + h]; if (!k) continue; const n = Object.values(k).reduce((a, b) => a + b, 0); if (!best || n > best.n) best = {c, h, k, n}; }
+      if (!best || hands.length < 5 || best.n < 2) t = 'Play at least five hands to compare.';
+      else {
+        const parts = legal(best.h).map(m => `${ACT[m]} ${best.k[m] || 0} of ${best.n}, B ${f2(beh(best.c, best.h, m))}`);
+        t = `${pointName(best.c, best.h)}: ${parts.join('; ')}. The B numbers add up to ${f2(legal(best.h).reduce((a, m) => a + beh(best.c, best.h, m), 0))}. That point came up in ${best.n} of your ${hands.length} hands, a share of ${f2(best.n / hands.length)}. ` + yourPick();
+      }
+    } else if (seat === 0) {
+      let best = null;
+      for (const c of NAMES) { const k = COUNTS[c + ':cb']; if (!k) continue; const n = Object.values(k).reduce((a, b) => a + b, 0); if (!best || n > best.n) best = {c, n}; }
+      if (!best) t = 'Keep playing until you check and Ace bets.';
+      else {
+        const sf = seqf(best.c, 'cb', 'f'), sk = seqf(best.c, 'cb', 'k'), sc = seqf(best.c, '', 'c');
+        t = `Holding ${best.c}: S on fold ${f2(sf)} + S on call ${f2(sk)} = ${f2(sf + sk)}, the same as your S number on check with ${best.c}, ${f2(sc)}. The share of your hands that reached that point is ${f2(best.n / hands.length)}. ` + yourPick();
+      }
+    } else {
+      const pts = ownPoints().filter(({c, h}) => COUNTS[c + ':' + h]);
+      if (!pts.length) t = 'Play a hand to compare.';
+      else {
+        const same = pts.every(({c, h}) => legal(h).every(m => Math.abs(seqf(c, h, m) - beh(c, h, m)) < 1e-12));
+        const {c, h} = pts[0], m = legal(h)[0];
+        t = `${pointName(c, h)}, ${ACT[m]}: B ${f2(beh(c, h, m))}, S ${f2(seqf(c, h, m))}. ` + (same ? 'Every S number equals its B number: each of your decisions is your first, so no B number comes before it to multiply. ' : '') + yourPick();
+      }
+    }
+    out.textContent = t;
+  }
+
+  /* ---------- seat ---------- */
+  document.querySelectorAll('[data-seat]').forEach(b => b.addEventListener('click', () => {
+    if (+b.dataset.seat === seat) return;
+    seat = +b.dataset.seat;
+    hands = []; net = 0; COUNTS = {}; view = -1; $('#log').innerHTML = '<li class="none">No hands yet.</li>'; $('#logH').textContent = 'Hands played';
+    if (SEQ) guess = null;
+    if (ASK()) setupPredict();
+    if (DECISION) drawDecision();
+    document.querySelectorAll('[data-seat]').forEach(x => x.setAttribute('aria-pressed', String(+x.dataset.seat === seat)));
+    newHand();
+  }));
+
+  if (DECISION) {
+    $('#dpH').textContent = SEQ ? 'Your play as sequence-form numbers' : 'Your decision points and how you play them';
+    $('#dpKey').innerHTML = '<span style="color:#2b7a3d;font-weight:700">B</span>: the share of times you chose this move at this decision point, your behavioral strategy as played so far.' +
+      (SEQ ? ' <span style="color:#A31F34;font-weight:700">S</span>: the product of your B numbers from the top down to this move, the sequence-form number.' : '');
+    drawDecision();
+  }
+  if (ASK()) setupPredict();
+  if (TREE) {                                  // the tree is on screen from the start, so the page never grows
+    drawBase($('#tree'), () => false, null);
+    $('#treeText').innerHTML = '<p>Finish a hand to see where it went on the tree.</p>';
+    $('#treebox').hidden = false;
+  }
+  newHand();
+  if (PARTITION) {
+    setupExplore();
+    const tabs = [$('#tabEx'), $('#tabPlay')], panels = [$('#explore'), $('#playPanel')];
+    const pick = k => { tabs.forEach((t, i) => { t.setAttribute('aria-selected', String(i === k)); t.tabIndex = i === k ? 0 : -1; panels[i].hidden = i !== k; }); };
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => pick(i));
+      t.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const k = 1 - i; pick(k); tabs[k].focus(); } });
+    });
+    $('#tabs').hidden = false;
+    pick(0);
+  }
+})();
+</script>
+</body>
+</html>
