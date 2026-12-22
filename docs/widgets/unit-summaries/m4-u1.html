@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What does playing well mean when the others play too?</title>
+<!--
+  6.7205.4x Module 4, Unit 1 summary (lectures 4.1–4.2). TA draft, 2026-12-18. Code base: m1-u2.html (generator, _spec/).
+  Source: Costis's deck L13-14-games-nash-equilibria-correlated-equilibria.pptx (workflow xlsx -5): 4.1 = slides 1–35,
+  4.2 = slides 36–70 (the sheet splits the lectures at slide 35). Hidden: 14, 34, 39, 45, 46, 49, 71–73. Text from the
+  slides' text and tables, 2026-12-18. Title: slide 5 ("optimizing decisions in environments where other agents make
+  decisions") and slide 6 ("Predict: We want to know what happens in a game").
+    0 Concepts   text-first slide: Nash equilibrium (13), Nash's theorem (18), correlated equilibrium (60–61), coarse
+                 correlated equilibrium (63), no-regret dynamics (70). Only ideas new in this unit.
+    1 Nash       slides 12–13: Theater vs Football (row: Theater fine / Football!; column: Theater! / Football fine; payoffs
+                 (1, 5), (0, 0) / (0, 0), (5, 1)). Max min: row x = P(Theater fine) = 5/6, column y = P(Theater!) = 1/6;
+                 "Issue: x is NOT optimal against y". Nash equilibria: the two pure ones and the mixed (1/6, 5/6).
+    2 Zero-sum   slides 38, 40–41 ("Showing iterate sequence / Showing average sequence"), 11 (rock-paper-scissors)
+    3 Correlate  slides 57–61: traffic lights; mixed Nash STOP with probability 100/101 (≈98% STOP-STOP, ≈0.01% crash);
+                 the traffic light's 50/50 (STOP, GO)/(GO, STOP) is a correlated equilibrium
+    4 No-regret  slides 64 (G/Y/R game), 68–70 ("the average play is an epsilon-approximate CCE, where epsilon is the worse
+                 of the regret of the learning algorithms used by the players")
+  Illustrative (not from the slides): step 2's starts ((0.5, 0.3, 0.2) and (0.2, 0.3, 0.5)), MWU eta = 0.1, T = 1,000;
+  step 3's 2,000 seeded days; step 4's best-response dynamics from (R, R) (ties to the earlier action) and MWU eta = 0.01,
+  T = 2,000, from uniform. Previews: none built yet (the storyboard marks this unit's problem set as a gap).
+-->
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{--ink:#1d292b;--muted:#5a676a;--line:#cfd7d5;--paper:#f7f8f5;--a:#a31f34;--grey:#7b8785;--bad:#7d2a33;--curve:#3d4a4d;
+        --grad:#8e3b74;--grad-w:#f6eaf2;--geo:#267153;--geo-w:#e8f3ec;--samp:#684a8f;--samp-w:#f0ebf7;
+        --curv:#9a5b00;--curv-w:#fff2d9;--mom:#006b68;--mom-w:#e4f3f1;--adapt:#245a7a;--adapt-w:#e4eef5}
+  body{margin:0;padding:18px 16px 26px;background:var(--paper);color:var(--ink);font:16px/1.45 Arial,Helvetica,sans-serif}
+  main{max-width:840px;margin:auto}
+  button{font:inherit;cursor:pointer}button:disabled{cursor:default;opacity:.45}
+  button:focus-visible,h2:focus-visible{outline:3px solid #176ca5;outline-offset:3px}
+  [hidden]{display:none!important}
+  [data-tone="grad"]{--tone:var(--grad);--wash:var(--grad-w)}[data-tone="geo"]{--tone:var(--geo);--wash:var(--geo-w)}
+  [data-tone="samp"]{--tone:var(--samp);--wash:var(--samp-w)}[data-tone="curv"]{--tone:var(--curv);--wash:var(--curv-w)}
+  [data-tone="mom"]{--tone:var(--mom);--wash:var(--mom-w)}[data-tone="adapt"]{--tone:var(--adapt);--wash:var(--adapt-w)}
+  .eyebrow{margin:0 0 3px;color:var(--a);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+  h1{margin:0 0 14px;font:500 clamp(28px,5vw,38px)/1.1 Georgia,"Times New Roman",serif}
+  .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .step{display:grid;justify-items:center;gap:1px;padding:7px 4px;border:1px solid var(--line);border-top:4px solid var(--tone);border-radius:4px;background:#fff;color:#4a5659;font-size:14px}
+  .step b{font:700 12px "Courier New",monospace;color:var(--tone)}
+  .step[aria-selected="true"]{background:var(--wash);border-color:var(--tone);color:var(--ink);font-weight:700}
+  .stage{position:relative;padding:20px 20px 18px;border:1px solid var(--line);border-top:5px solid var(--tone);border-radius:8px;background:#fff}
+  .kicker{margin:0 0 2px;color:var(--tone);font:700 13px "Courier New",monospace;text-transform:uppercase}
+  h2{margin:0 0 14px;font:500 clamp(22px,4.2vw,29px)/1.22 Georgia,"Times New Roman",serif}
+  h2 .m,.m{font-family:"Courier New",monospace;font-size:.92em}
+
+  .plot{display:block;width:100%;height:auto;max-width:640px;margin:0 auto}
+  .plot text{font:12px Arial,sans-serif;fill:var(--muted)}
+  .plot .axis{stroke:#b9c2c0;stroke-width:1}
+  .plot .path{fill:none;stroke-width:1.8}
+  .plot .path.thin{stroke-width:1}
+  .plot .path.bad{stroke:var(--bad)}.plot .path.good{stroke:var(--tone)}
+  .plot .pt{stroke:#fff;stroke-width:1}
+  .plot .pt.bad{fill:var(--bad)}.plot .pt.good{fill:var(--tone)}
+  .plot .ring{fill:none;stroke:#d5dcda;stroke-width:1}
+  .plot .lbl{font-weight:700}
+  .plot .note{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}.plot .lbl.bad{fill:var(--bad)}.plot .lbl.good{fill:var(--tone)}
+  .plot .star{fill:var(--ink)}
+  .plot .grid{stroke:#eef1f0;stroke-width:1}
+  .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+  .pair figure{margin:0}.pair figcaption{font-size:13px;color:var(--muted);text-align:center}
+  table.iter{margin-top:14px}table.iter th.r-gd,table.iter th.r-new,table.iter th.r-alt,table.iter th.r-rms{text-align:center;border-bottom:2px solid currentColor}
+  table.log{margin:8px auto 0;border-collapse:collapse;font:14px "Courier New",monospace}
+  table.log th,table.log td{padding:3px 12px;border-bottom:1px solid var(--line);text-align:right}
+  table.log th{font:700 12px Arial,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  table.log td.b{color:var(--tone);font-weight:700}
+  table.log td.neg{color:var(--bad);font-weight:700}
+  .tablewrap{overflow-x:auto}
+
+  /* races: player, scoreboard, racer colours */
+  .player{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;margin:6px 0 0}
+  .player button{min-height:40px;min-width:44px;padding:6px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+  .player button[data-act="play"]{min-width:86px;border-color:var(--tone);color:var(--tone);font-weight:700}
+  .player .pk{min-width:12em;color:var(--muted);font:14px "Courier New",monospace;text-align:center}
+  table.board{width:100%;margin:10px 0 0;border-collapse:collapse;font:14px/1.35 "Courier New",monospace}
+  table.board th{padding:4px 8px;border-bottom:2px solid var(--line);color:var(--muted);font:700 12px Arial,sans-serif;text-align:left}
+  table.board td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.board td.num{text-align:right;white-space:nowrap;font-weight:700}
+  table.board th.num{text-align:right}
+  table.board .who{font:700 14px Arial,sans-serif;white-space:nowrap}
+  table.board .rule{color:var(--muted);font-size:13px}
+  .sw{display:inline-block;width:18px;height:0;margin:0 6px 3px 0;border-top:3px solid;vertical-align:middle}
+  .r-gd{color:var(--bad)}.r-new{color:var(--tone)}.r-alt{color:#24333a}
+  .r-rms{color:#6a3d8f}
+  .sw.r-alt{border-top-style:dashed}.sw.r-rms{border-top-style:dotted}
+  .plot .rp.r-rms{stroke:#6a3d8f;stroke-dasharray:2 3}.plot .rd.r-rms{fill:#6a3d8f}.plot .rc.r-rms{stroke:#6a3d8f}.plot .lbl.r-rms{fill:#6a3d8f}
+  .plot .leg{fill:#fff;fill-opacity:.92;stroke:#cfd7d5}
+  .plot .rp{fill:none;stroke-width:1.8}.plot .rp.r-gd{stroke:var(--bad)}.plot .rp.r-new{stroke:var(--tone)}.plot .rp.r-alt{stroke:#24333a;stroke-dasharray:5 3}
+  .plot .rd{stroke:#fff;stroke-width:1}.plot .rd.r-gd{fill:var(--bad)}.plot .rd.r-new{fill:var(--tone)}.plot .rd.r-alt{fill:#24333a}
+  .plot .rc{fill:none;stroke-width:2}.plot .rc.r-gd{stroke:var(--bad)}.plot .rc.r-new{stroke:var(--tone)}.plot .rc.r-alt{stroke:#24333a}
+  .plot .fn{fill:none;stroke:var(--curve);stroke-width:2}
+  .plot .tri{fill:#f3f6f5;stroke:var(--curve);stroke-width:1.5}
+  .plot .lbl.r-gd{fill:var(--bad)}.plot .lbl.r-new{fill:var(--tone)}.plot .lbl.r-alt{fill:#24333a}
+  details.src{margin:8px 0 0;font-size:14px;color:var(--muted)}details.src summary{cursor:pointer;min-height:32px}
+
+  .verdict{margin:16px 0 6px;font:21px/1.32 Georgia,"Times New Roman",serif}
+  .verdict.problem{color:var(--bad)}.verdict.fixed{color:var(--tone)}
+  .changed{margin:4px 0 14px;padding:12px 14px;border-left:5px solid var(--tone);background:var(--wash);font:18px/1.42 Georgia,"Times New Roman",serif}
+  .changed b{display:block;margin-bottom:2px;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .act{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .go{display:inline-grid;justify-items:start;gap:1px;min-height:52px;padding:8px 18px;border:2px solid var(--tone);border-radius:7px;background:var(--tone);color:#fff;font-size:17px;font-weight:700}
+  .go small{font-size:12px;font-weight:400;opacity:.85}
+  .again{min-height:44px;padding:8px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+
+  .pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+  .pager button{min-height:46px;padding:8px 14px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:15px}
+  .pcount{color:#5b686b;font:13px "Courier New",monospace}
+
+  .calc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 18px;margin:10px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--tone);border-radius:4px;background:#fbfcfb;font:14px/1.5 "Courier New",monospace}
+  .calc h3{grid-column:1/-1;margin:0;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .calc ol{margin:0;padding:0 0 0 1.4em}.calc li{margin:0}
+  .calc .now{align-self:start;padding:6px 10px;border-radius:4px;background:var(--wash);color:var(--ink)}
+  .calc .now b{color:var(--tone)}.calc .now .bad{color:var(--bad);font-weight:700}
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+  @media(max-width:640px){
+    .calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}
+    body{padding:12px 8px 22px}.stage{padding:15px 11px}
+    .verdict{font-size:18px}.changed{font-size:16px}
+    .steps{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .step{font-size:12px}.wide{display:none}
+    .pair{grid-template-columns:minmax(0,1fr)}
+    .plot text{font-size:17px}
+    table.log{font-size:12px}table.log th,table.log td{padding:3px 6px}
+    table.board tr:first-child{display:none}table.board tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;padding:6px 0;border-bottom:1px solid var(--line)}table.board td{border:0;padding:1px 0}table.board td.who{flex:1 0 100%;font-size:13px}table.board td.rule{flex:1 0 100%;font-size:12px}table.board td.num{font-size:13px}table.board td.num::before{content:attr(data-l) " ";color:var(--muted);font-weight:400}
+  }
+  @media(max-width:430px){.step{font-size:11px;padding:6px 2px}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+  .closing{margin:16px 2px 4px;color:var(--muted);font:italic 17px/1.45 Georgia,serif}
+  [data-tone="idea"]{--tone:#a31f34;--wash:#f7e8eb}
+  .ideas{display:grid;gap:10px;margin:0 0 6px;padding:0;list-style:none}
+  .ideas li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:start;padding:12px 14px;border:1px solid var(--line);border-left:5px solid var(--itone);border-radius:6px;background:#fff}
+  .ideas h3{margin:0;color:var(--itone);font:700 15px Arial,sans-serif}
+  .ideas p{grid-column:1;margin:0;font:17px/1.42 Georgia,"Times New Roman",serif}
+  .ideas .src{display:block;margin-top:2px;color:var(--muted);font:12px Arial,sans-serif}
+  .ideas button{grid-column:2;grid-row:1/span 2;align-self:center;min-height:44px;padding:6px 12px;border:1px solid var(--itone);border-radius:6px;background:#fff;color:var(--itone);font-size:14px;font-weight:700;white-space:nowrap}
+  .lede{margin:0 0 12px;font:italic 17px/1.45 Georgia,serif;color:var(--muted)}
+  @media(max-width:640px){.ideas li{grid-template-columns:minmax(0,1fr)}.ideas button{grid-column:1;grid-row:auto;justify-self:start}}
+
+  .explain{margin:-4px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .explain p{margin:0}.explain p+p{margin-top:8px}
+  .explain b{color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;margin-right:6px}
+  .calc .why .why-list{margin:6px 0 0;padding-left:22px}.calc .why .why-list li{margin:3px 0}
+  .calc .why{grid-column:1/-1;margin:2px 0 8px;font:17px/1.45 Georgia,"Times New Roman",serif;color:var(--ink,#1d292b)}
+  .calc ol:empty{display:none}.calc .tablewrap,.calc .tablewrap+*{grid-column:1/-1}.calc .tablewrap{margin-top:6px}
+  .act{margin-top:14px}
+  [data-tone="intro"]{--tone:#3b4a4c;--wash:#eef1f0}
+  .summary{margin:-4px 0 16px;font:italic 21px/1.4 Georgia,"Times New Roman",serif}
+  .defs{margin:0 0 16px;padding:0;list-style:none;display:grid;gap:8px}
+  .defs li{padding:9px 14px;border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:4px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .defs li b{display:block;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .defs .src{color:var(--muted);font:12px Arial,sans-serif}
+  table.olog{margin:8px auto 0;border-collapse:collapse;font:13px "Courier New",monospace}
+  table.olog th,table.olog td{padding:2px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  table.olog th{font:700 11px Arial,sans-serif;color:var(--muted)}
+  @media(max-width:640px){.explain,.calc .why,.defs li{font-size:16px}.summary{font-size:18px}}
+  @media(max-width:560px){.steps{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Unit 1 synthesis</p>
+  <h1>What does playing well mean when the others play too?</h1>
+  <nav class="steps" role="tablist" aria-label="Overview and steps">
+    <button class="step" role="tab" id="tab-o" aria-controls="stage-o" data-tone="intro"><b>0</b>Overview</button>
+    <button class="step" role="tab" id="tab-1" aria-controls="stage-1" data-tone="grad"><b>1</b>Nash</button>
+    <button class="step" role="tab" id="tab-2" aria-controls="stage-2" data-tone="geo"><b>2</b>Zero-sum</button>
+    <button class="step" role="tab" id="tab-3" aria-controls="stage-3" data-tone="samp"><b>3</b>Correlate</button>
+    <button class="step" role="tab" id="tab-4" aria-controls="stage-4" data-tone="mom"><b>4</b>No-regret</button>
+  </nav>
+
+  <!-- 0 · Overview: summary, definitions (slide wording), the unit's main method on a simple example (illustrative) -->
+  <section class="stage" id="stage-o" role="tabpanel" aria-labelledby="tab-o" data-tone="intro">
+    <p class="kicker">0 · Overview</p>
+    <h2 tabindex="-1">Summary</h2>
+    <p class="summary">Optimizing decisions when other agents are making decisions too.</p>
+    <ul class="defs">
+      <li><b>Definition 1: Game</b>A game has players, each with a set of strategies. Each player's payoff depends on the choices of all the players. Our goal is to predict what happens when they play. <span class="src">(4.1, slides 5–6)</span></li>
+      <li><b>Definition 2: Best response</b>A best response is a strategy that is at least as good as any other strategy, given the strategies of the other players. <span class="src">(4.1, slide 13)</span></li>
+      <li><b>Definition 3: Nash equilibrium</b>A Nash equilibrium is a pair of strategies, deterministic or randomized, in which each player's strategy is a best response to the other's. Neither player can gain by changing strategy alone. <span class="src">(4.1, slide 13)</span></li>
+      <li><b>Definition 4: Nash's theorem</b>Every finite game has a Nash equilibrium. A game is finite when it has a finite number of players, each with a finite number of pure strategies. <span class="src">(4.1, slide 18)</span></li>
+      <li><b>Definition 5: Two-player zero-sum game</b>In a two-player zero-sum game, one player's gain is the other player's loss. The minimax theorem [von Neumann '28] says that the order of play does not matter: <span class="m">max<sub>x</sub> min<sub>y</sub> = min<sub>y</sub> max<sub>x</sub></span>. <span class="src">(4.2, slides 37–40)</span></li>
+      <li><b>Definition 6: Correlated equilibrium</b>A correlated equilibrium is a way of drawing joint recommendations for all players, such as a traffic light. Each player sees only their own recommendation, and following it is optimal for them, assuming the others follow theirs. <span class="src">(4.2, slide 61)</span></li>
+      <li><b>Definition 7: Coarse correlated equilibrium</b>A coarse correlated equilibrium asks for less. Before seeing anything, each player weakly prefers to commit to their sampled recommendation rather than to any fixed action. <span class="src">(4.2, slide 63)</span></li>
+      <li><b>Definition 8: No-regret dynamics</b>When all players update their strategies with no-regret learning algorithms, their average play is an ε-approximate coarse correlated equilibrium. Here <span class="m">ε</span> is the larger of the players' regrets. <span class="src">(4.2, slide 70)</span></li>
+    </ul>
+    <h2 tabindex="-1" style="font-size:22px">How do players learn to play a game?</h2>
+    <div class="explain"><p>In matching pennies, two players each show one side of a coin at the same moment. If the two sides match, the row player wins 1 from the column player. If they differ, the column player wins 1 from the row player. Whichever side one player favours, the other can exploit it, so in the only Nash equilibrium both players show heads or tails with probability ½.</p><p>In this example (our own, not from the slides), both players learn by multiplicative weights with <span class="m">η = 0.3</span>. Write <span class="m">x</span> for the probability that the row player shows heads, and <span class="m">y</span> for the probability that the column player does. They start at <span class="m">x = 0.8</span> and <span class="m">y = 0.3</span>. After each round, each player shifts probability toward the side that would have paid more against the other's play. The table shows that the strategies played in each round keep swinging between the extremes. The chart shows the players' average strategies over the 200 rounds, which settle close to ½.</p></div>
+    <svg class="plot" id="ov-plot" viewBox="0 0 640 240" role="img"></svg>
+    <div class="player" id="ov-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="tablewrap"><table class="olog" id="ov-log" aria-label="Every step of the run"></table></div>
+  </section>
+
+  <section class="stage" id="stage-1" role="tabpanel" aria-labelledby="tab-1" data-tone="grad" hidden>
+    <p class="kicker">1 · Nash</p>
+    <h2 tabindex="-1">Theater vs Football: the row player chooses <span class="m">Theater fine</span> or <span class="m">Football!</span>, and the column player chooses <span class="m">Theater!</span> or <span class="m">Football fine</span>. Neither has a dominant strategy. What if each prepares for the worst?</h2>
+    <div class="explain"><p><b>The idea</b>In a game, each player picks a strategy, and each player's payoff depends on everyone's choices. Sometimes one strategy is best no matter what the others do; this is called a dominant strategy. When no player has one, what should we predict?</p><p><b>The example</b>In Theater vs Football (slides 12–13), two friends want to spend the evening together. The row player prefers football and the column player prefers theater. If both go to the theater, the row player gets 1 and the column player gets 5. If both go to football, the row player gets 5 and the column player gets 1. If they go to different places, both get 0. Neither player has a dominant strategy.</p></div>
+    <svg class="plot" id="n-plot" viewBox="0 0 640 270" role="img"></svg>
+    <div class="player" id="n-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="n-calc"><h3 id="n-calh">The issue</h3><p class="why" id="n-why">Let us try max min, which prepares for the worst. The row player puts 5/6 on “Theater fine”, the column player puts 1/6 on “Theater!”, and each is guaranteed 5/6. But these strategies are not optimal against each other: each player could gain 10/3 by switching to a single choice.</p><ol id="n-rule"></ol><div class="tablewrap"><table class="board" id="n-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="n-go">Nash equilibrium<small>each strategy optimal against the other</small></button><button type="button" class="again" id="n-again" hidden>Max min again</button></div>
+  </section>
+
+  <section class="stage" id="stage-2" role="tabpanel" aria-labelledby="tab-2" data-tone="geo" hidden>
+    <p class="kicker">2 · Zero-sum</p>
+    <h2 tabindex="-1">Two players learn rock-paper-scissors, a zero-sum game, with multiplicative weights for <span class="m">T = 1,000</span> rounds. Do their strategies settle?</h2>
+    <div class="explain"><p><b>The idea</b>In a two-player zero-sum game, one player's gain is the other player's loss. The minimax theorem [von Neumann '28] says that such a game has an equilibrium, and no-regret learning gives a proof.</p><p><b>The example</b>In rock-paper-scissors, each player picks rock, paper or scissors; rock beats scissors, scissors beats paper, and paper beats rock, and the winner takes 1 from the loser. In this example (our own), both players update their strategies with multiplicative weights (<span class="m">η = 0.1</span>) for <span class="m">T = 1,000</span> rounds. The row player starts by playing rock, paper and scissors with probabilities <span class="m">(0.5, 0.3, 0.2)</span>, and the column player with <span class="m">(0.2, 0.3, 0.5)</span>.</p></div>
+    <svg class="plot" id="z-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="z-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="z-calc"><h3 id="z-calh">The issue</h3><p class="why" id="z-why">The strategies the players use round by round do not settle. They circle and drift toward the corners. At round 1,000 the row player plays <span class="m">(0.722, 0.244, 0.034)</span>, and together the players could still gain 1.63 by deviating.</p><ol id="z-rule"></ol><p class="now" id="z-now" hidden></p><div class="tablewrap"><table class="board" id="z-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="z-go">Show the average sequence<small>x̄ = (1/T) Σ x<sub>t</sub></small></button><button type="button" class="again" id="z-again" hidden>Iterate sequence again</button></div>
+  </section>
+
+  <section class="stage" id="stage-3" role="tabpanel" aria-labelledby="tab-3" data-tone="samp" hidden>
+    <p class="kicker">3 · Correlate</p>
+    <h2 tabindex="-1">At a crossing, each driver can STOP or GO, and if both go they crash and each loses 100. The drivers play the fully mixed Nash equilibrium for 2,000 days.</h2>
+    <div class="explain"><p><b>The idea</b>A mixed strategy, as we defined it, has each player randomize independently, without coordinating with the other. In some games, every equilibrium of that kind is poor for both players.</p><p><b>The example</b>At a crossing (slides 57–59), each driver can STOP or GO. If both go, they crash and each loses 100. If one goes while the other stops, the driver who goes earns 1 and the other earns 0. In the fully mixed Nash equilibrium, each driver stops with probability <span class="m">100/101</span>.</p></div>
+    <svg class="plot" id="c-plot" viewBox="0 0 640 250" role="img"></svg>
+    <div class="player" id="c-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="c-calc"><h3 id="c-calh">The issue</h3><p class="why" id="c-why">Because the drivers mix independently, both stop on about 98% of days, and each earns about 0 on average. Every day still carries a risk of about 0.01% that both go and crash.</p><ol id="c-rule"></ol><p class="now" id="c-now" hidden></p><div class="tablewrap"><table class="board" id="c-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="c-go">Add a traffic light<small>recommend (STOP, GO) or (GO, STOP), 50/50</small></button><button type="button" class="again" id="c-again" hidden>Independent mixing again</button></div>
+  </section>
+
+  <section class="stage" id="stage-4" role="tabpanel" aria-labelledby="tab-4" data-tone="mom" hidden>
+    <p class="kicker">4 · No-regret</p>
+    <h2 tabindex="-1">In slide 64's traffic game, each driver can go (<span class="m">G</span>), proceed cautiously (<span class="m">Y</span>), or stop (<span class="m">R</span>). Each driver best responds to the other's last action.</h2>
+    <div class="explain"><p><b>The idea</b>How do players actually reach an equilibrium? Two natural ideas are to best respond to what the others did last time, or to have each player run a no-regret learning algorithm.</p><p><b>The example</b>In slide 64's traffic game, each driver can go (<span class="m">G</span>), proceed cautiously (<span class="m">Y</span>), or stop (<span class="m">R</span>). If both go, they crash and each loses 100. Going while the other driver does not go earns 2. Proceeding cautiously earns 1, or 0 if the other driver goes. Stopping always earns 0. The drivers play 2,000 rounds, starting from <span class="m">(R, R)</span>.</p></div>
+    <svg class="plot" id="r-plot" viewBox="0 0 640 250" role="img"></svg>
+    <div class="player" id="r-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="r-calc"><h3 id="r-calh">The issue</h3><p class="why" id="r-why">When each driver best responds to the other's last action, play cycles between <span class="m">(G, G)</span> and <span class="m">(Y, Y)</span>, so half the rounds are crashes. The average payoff is <span class="m">−49.5</span>, and a driver who simply committed to <span class="m">Y</span> would gain 50.0.</p><ol id="r-rule"></ol><p class="now" id="r-now" hidden></p><div class="tablewrap"><table class="board" id="r-board" aria-label="Each method's rule and its numbers so far"></table></div></div>
+    <div class="act"><button type="button" class="go" id="r-go">Run multiplicative weights<small>no-regret, η = 0.01</small></button><button type="button" class="again" id="r-again" hidden>Best responses again</button></div>
+  </section>
+
+  <div class="pager"><button type="button" id="prev">←<span class="wide"> Previous</span></button><span class="pcount" id="pcount">1 of 5</span><button type="button" id="next"><span class="wide" id="next-label">Next: Nash </span>→</button></div>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id)};
+  var NS="http://www.w3.org/2000/svg";
+  var REDUCED=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+  function txt(s,x,y,cls,parent,anchor){var t=el("text",{x:x,y:y,"text-anchor":anchor||"middle"},parent);if(cls)t.setAttribute("class",cls);t.textContent=s;return t}
+  function fmt(v,d){return (v<0?"−":"")+Math.abs(v).toFixed(d)}
+  function sup(e){return String(e).replace("-","⁻").replace(/[0-9]/g,function(d){return "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]})}
+  function sci(v){var a=Math.abs(v);if(a===0)return "0";if(a>=0.01&&a<1e4)return (v<0?"−":"")+a.toFixed(a>=100?0:a>=1?2:3);var e=Math.floor(Math.log10(a)),m=a/Math.pow(10,e);return (v<0?"−":"")+m.toFixed(1)+"×10"+sup(e)}
+  function commas(n){return n.toLocaleString("en-US")}
+  function verdict(){}  /* no end-of-run line (user, 2026-12-18) */
+  function clearVerdict(){}
+  var TEXT={"n": ["Let us try max min, which prepares for the worst. The row player puts 5/6 on “Theater fine”, the column player puts 1/6 on “Theater!”, and each is guaranteed 5/6. But these strategies are not optimal against each other: each player could gain 10/3 by switching to a single choice.", "A Nash equilibrium is a pair of strategies, deterministic or randomized, in which each player's strategy is a best response to the other's. Theater vs Football has three of them: both at the theater, both at football, and a mixed one in which the row player picks the theater with probability 1/6 and the column player with probability 5/6. A teaser from the slides: there always exists an odd number of Nash equilibria in two-player games."], "z": ["The strategies the players use round by round do not settle. They circle and drift toward the corners. At round 1,000 the row player plays <span class=\"m\">(0.722, 0.244, 0.034)</span>, and together the players could still gain 1.63 by deviating.", "If both players run a no-regret learner, their average strategies form an approximate Nash equilibrium. The approximation error <span class=\"m\">ε</span> is the larger of the two players' regrets per round, and it goes to 0 as <span class=\"m\">T</span> grows. This is how no-regret learning proves the minimax theorem. The round-by-round strategies keep cycling, but their averages converge."], "c": ["Because the drivers mix independently, both stop on about 98% of days, and each earns about 0 on average. Every day still carries a risk of about 0.01% that both go and crash.", "In the traffic light game, the players correlate their choices through a traffic light. The light tells one driver STOP and the other GO, each with probability ½. Following the light is a best response: if you see STOP, you know the other driver sees GO, so stopping is best; if you see GO, you know the other driver stops, so going is best. This is a correlated equilibrium [Aumann '74], and it pays each driver ½ on average with no crashes."], "r": ["When each driver best responds to the other's last action, play cycles between <span class=\"m\">(G, G)</span> and <span class=\"m\">(Y, Y)</span>, so half the rounds are crashes. The average payoff is <span class=\"m\">−49.5</span>, and a driver who simply committed to <span class=\"m\">Y</span> would gain 50.0.", "When the players instead update their strategies with no-regret learning algorithms over <span class=\"m\">T</span> rounds, their average play is an ε-approximate coarse correlated equilibrium. Here <span class=\"m\">ε</span> is the larger of the two players' regrets. To reach a correlated equilibrium, the players need a stronger kind of algorithm, one with no swap regret."]};
+  /* box under each run: "The issue" before the button, "The solution" after it (text shows at once) */
+  function swapButtons(p,good){$(p+"-go").hidden=good;$(p+"-again").hidden=!good;if(TEXT[p]){$(p+"-calh").textContent=good?"The solution":"The issue";$(p+"-why").innerHTML=TEXT[p][good?1:0]}}
+  function dist(v){return Math.hypot(v[0],v[1])}
+
+  /* Player: frames 0..n; render(k); finish() once the last frame shows. label(k) gives the counter text.
+     prefers-reduced-motion: no timer; the finished race is drawn, and Step/Replay walk it by hand. */
+  var LOCK={};  /* boards are written once, from the final frame (user: a table of all values, no per-iterate updates) */
+  function Player(p){
+    var box=$(p+"-player"),bPlay=box.querySelector('[data-act="play"]'),bStep=box.querySelector('[data-act="step"]'),bRe=box.querySelector('[data-act="replay"]'),pk=box.querySelector(".pk");
+    var me={n:0,k:0,timer:null,render:null,finish:null,delay:null,label:null,played:false,ended:false};
+    function lab(){pk.textContent=me.label?me.label(me.k):"iteration "+me.k+" of "+me.n;bPlay.textContent=me.timer?"Pause":"Play";bPlay.setAttribute("aria-pressed",me.timer?"true":"false");bPlay.disabled=me.k>=me.n&&!me.timer;bStep.disabled=me.k>=me.n}
+    function stop(){if(me.timer){clearTimeout(me.timer);me.timer=null}lab()}
+    function go(k){me.k=k;me.render(k);if(k>=me.n&&!me.ended){me.ended=true;stop();me.finish()}lab()}
+    function tick(){if(me.k>=me.n){stop();return}go(me.k+1);if(me.k<me.n)me.timer=setTimeout(tick,me.delay(me.k));else stop()}
+    me.play=function(){if(REDUCED){go(me.n);return}if(me.timer||me.k>=me.n)return;me.played=true;me.timer=setTimeout(tick,me.delay(me.k));lab()};
+    me.pause=stop;
+    me.load=function(o){stop();me.n=o.n;me.render=o.render;me.finish=o.finish;me.delay=o.delay||function(){return 600};me.label=o.label||null;me.ended=false;LOCK[p]=false;try{o.render(o.n)}catch(e){}LOCK[p]=true;
+      if(REDUCED){go(me.n);return}go(0);if(o.auto)me.play()};
+    bPlay.addEventListener("click",function(){if(me.timer)stop();else me.play()});
+    bStep.addEventListener("click",function(){stop();if(me.k<me.n)go(me.k+1)});
+    bRe.addEventListener("click",function(){stop();me.ended=false;go(0);if(!REDUCED)me.play()});
+    return me;
+  }
+  /* scoreboard: one row per racer */
+  /* iterate table: one row per iterate; first column k (or a shared count), then for each method its input and f at the input */
+  /* legend in the plot's top-left corner: items = [[name, cls], ...] */
+  function legend(svg,items,x,y){y=y||8;var w=0;items.forEach(function(it){w=Math.max(w,it[0].length)});var bw=48+w*7.2;x=x===-1?640-bw-8:(x||8);
+    el("rect",{x:x,y:y,width:bw,height:10+items.length*18,rx:4,class:"leg"},svg);
+    items.forEach(function(it,i){var yy=y+14+i*18;var c=it[1]||"",hex=c.charAt(0)==="#";
+      el("line",hex?{x1:x+8,y1:yy,x2:x+34,y2:yy,stroke:c,"stroke-width":2.4,"stroke-dasharray":it[2]||"none"}:{x1:x+8,y1:yy,x2:x+34,y2:yy,class:"rp "+c,style:"stroke-width:2.4"},svg);
+      var t=txt(it[0],x+40,yy+4,"lbl"+(hex?"":" "+c),svg,"start");if(hex)t.setAttribute("fill",c)})}
+  function iters(p,first,groups,rows){
+    var t=$(p+"-iter");if(!t){var w=document.createElement("div");w.className="tablewrap";t=document.createElement("table");t.className="olog iter";t.id=p+"-iter";
+      t.setAttribute("aria-label","Every iterate of the run");w.appendChild(t);var b=$(p+"-board").closest(".tablewrap");b.parentNode.insertBefore(w,b.nextSibling)}
+    var h="<tr><th rowspan='2'>"+first+"</th>"+groups.map(function(g){return "<th colspan='"+g.cols.length+"' class='"+g.cls+"'>"+g.name+"</th>"}).join("")+"</tr><tr>";
+    groups.forEach(function(g){g.cols.forEach(function(c){h+="<th>"+c+"</th>"})});h+="</tr>";
+    rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});t.innerHTML=h}
+  function board(p,cols,rows){
+    var h="<tr>"+cols.map(function(c){return "<th"+(c.num?" class='num'":"")+">"+c.h+"</th>"}).join("")+"</tr>";
+    rows.forEach(function(r){h+="<tr><td class='who "+r.cls+"'><span class='sw "+r.cls+"'></span>"+r.name+"</td>"+r.cells.map(function(c,i){var col=cols[i+1];return "<td class='"+(col.num?"num":"rule")+"' data-l='"+col.h.replace(/<sub>k<\/sub>/g,"ₖ").replace(/<[^>]+>/g,"").replace(/'/g,"")+"'>"+c+"</td>"}).join("")+"</tr>"});
+    if(!LOCK[p])$(p+"-board").innerHTML=h;
+  }
+  function polyline(svg,pts,cls){if(!pts.length)return;var d="";pts.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:d,class:"rp "+cls},svg)}
+  function dots(svg,pts,cls,r){pts.forEach(function(q,i){el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:i===0?4.5:(r||2.6),class:"rd "+cls},svg)})}
+  function ring(svg,q,cls){if(q)el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:7.5,class:"rc "+cls},svg)}
+
+
+  var order=['ov','n', 'z', 'c', 'r'],cur=0,players={};order.forEach(function(k){players[k]=k.charAt(0)==="_"?{play:function(){},pause:function(){},played:true,ended:true}:Player(k)});
+
+  function lcg(s){return function(){s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296}}
+  function path(svg,P,style){var d="";P.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});var a={d:d,fill:"none"};for(var k in style)a[k]=style[k];el("path",a,svg)}
+  function axes(svg,x0,x1,y0,y1,XM,YM,xs,ys,xl,yl){var sx=function(t){return x0+t/XM*(x1-x0)},sy=function(v){return y1-v/YM*(y1-y0)};
+    ys.forEach(function(v){el("line",{x1:x0,y1:sy(v),x2:x1,y2:sy(v),class:"grid"},svg);txt(String(v),x0-6,sy(v)+4,"",svg,"end")});
+    xs.forEach(function(t,i){txt(commas(t),sx(t),y1+15,"",svg,i===xs.length-1?"end":"middle")});txt(xl,x1,y1+29,"",svg,"end");txt(yl,x0+4,y0-4,"",svg,"start");return [sx,sy]}
+  function frac(v){var F=[[0,"0"],[1,"1"],[1/6,"1/6"],[5/6,"5/6"],[1/3,"1/3"],[2/3,"2/3"],[10/3,"10/3"],[25/6,"25/6"],[5,"5"]];for(var i=0;i<F.length;i++)if(Math.abs(v-F[i][0])<1e-9)return F[i][1];return v.toFixed(3)}
+
+  /* 1 · Nash: x = P(row plays Theater fine), y = P(column plays Theater!). Row payoff: x y·1 + (1−x)(1−y)·5;
+         column payoff: x y·5 + (1−x)(1−y)·1. */
+  function uR(x,y){return x*y+5*(1-x)*(1-y)}function uC(x,y){return 5*x*y+(1-x)*(1-y)}
+  function gR(x,y){return Math.max(uR(1,y),uR(0,y))-uR(x,y)}function gC(x,y){return Math.max(uC(x,1),uC(x,0))-uC(x,y)}
+  var MM=[5/6,1/6],NE=[[1,1],[0,0],[1/6,5/6]];
+  function nDraw(good,auto){
+    swapButtons("n",good);clearVerdict("n");
+    $("n-plot").setAttribute("aria-label",good?"Best-response curves in the strategy square cross at three points: the two pure Nash equilibria and the mixed one, row 1/6 on Theater fine, column 5/6 on Theater!. Deviation gains there are 0.":"Strategy square with the max-min point: row 5/6 on Theater fine, column 1/6 on Theater!. Each player gains 10/3 by deviating.");
+    players.n.load({n:good?3:2,auto:auto,label:function(k){return (good?["square","row's best responses","column's best responses","equilibria"]:["square","max-min point","deviation gains"])[k]},delay:function(){return 900},
+      render:function(k){var svg=$("n-plot");svg.replaceChildren();var x0=80,y0=20,S=210,sx=function(v){return x0+v*S},sy=function(v){return y0+S-v*S};
+        el("rect",{x:x0,y:y0,width:S,height:S,fill:"#fbfcfb",stroke:"#8a9694"},svg);[0,1/6,5/6,1].forEach(function(v){txt(frac(v),sx(v),y0+S+15,"",svg);txt(frac(v),x0-6,sy(v)+4,"",svg,"end")});
+        txt("x = P(row: Theater fine)",sx(0.5),y0+S+32,"",svg);var yl=txt("y = P(col: Theater!)",22,sy(0.5),"",svg);yl.setAttribute("transform","rotate(-90 22 "+sy(0.5)+")");
+        if(good){if(k>=1)path(svg,[[sx(0),sy(0)],[sx(0),sy(5/6)],[sx(1),sy(5/6)],[sx(1),sy(1)]],{stroke:"#7d2a33","stroke-width":2.4});
+          if(k>=2)path(svg,[[sx(0),sy(0)],[sx(1/6),sy(0)],[sx(1/6),sy(1)],[sx(1),sy(1)]],{stroke:"var(--tone)","stroke-width":2.4,"stroke-dasharray":"6 3"});
+          if(k>=3)NE.forEach(function(p){el("circle",{cx:sx(p[0]),cy:sy(p[1]),r:7,fill:"var(--tone)",stroke:"#fff","stroke-width":2},svg)});
+          if(k>=1)txt("row's best response",sx(0.55),sy(5/6)-8,"lbl note r-gd",svg);if(k>=2)txt("column's best response",sx(1/6)+8,sy(0.4),"lbl note r-new",svg,"start")}
+        else if(k>=1){el("circle",{cx:sx(MM[0]),cy:sy(MM[1]),r:7,class:"rd r-gd"},svg);txt("max min",sx(MM[0])-10,sy(MM[1])-10,"lbl note r-gd",svg,"end");
+          if(k>=2){el("line",{x1:sx(MM[0]),y1:sy(MM[1]),x2:sx(0),y2:sy(MM[1]),stroke:"#7d2a33","stroke-width":1.6,"marker-end":""},svg);txt("row → Football!",sx(0.4),sy(MM[1])+16,"lbl note r-gd",svg);
+            el("line",{x1:sx(MM[0]),y1:sy(MM[1]),x2:sx(MM[0]),y2:sy(1),stroke:"#7d2a33","stroke-width":1.6},svg);txt("column → Theater!",sx(MM[0])-6,sy(0.6),"lbl note r-gd",svg,"end")}}
+        var T=320,cell=70;txt("payoffs (row, column)",T,y0+10,"lbl",svg,"start");
+        [["","Theater!","Football fine"],["Theater fine","1, 5","0, 0"],["Football!","0, 0","5, 1"]].forEach(function(r,i){r.forEach(function(c,j){var X=T+(j?96+(j-1)*cell*1.4:0),Y=y0+40+i*34;if(i&&j)el("rect",{x:X-4,y:Y-18,width:cell*1.3,height:28,rx:3,fill:"#f4f6f5",stroke:"#cfd7d5"},svg);txt(c,X+(j?cell*0.62:0),Y,j||!i?"num":"",svg,j?"middle":"start")})});
+        var rows=[];if(!good||k<3)rows.push({cls:"r-gd",name:"max min",cells:["prepare for the worst","("+frac(MM[0])+", "+frac(MM[1])+")",frac(uR(MM[0],MM[1]))+", "+frac(uC(MM[0],MM[1])),k>=2||good?frac(gR(MM[0],MM[1]))+", "+frac(gC(MM[0],MM[1])):"?"]});
+        if(good&&k>=3)NE.forEach(function(p,i){rows.push({cls:"r-new",name:["Nash: both theater","Nash: both football","Nash: mixed"][i],cells:["optimal against each other","("+frac(p[0])+", "+frac(p[1])+")",frac(uR(p[0],p[1]))+", "+frac(uC(p[0],p[1])),frac(gR(p[0],p[1]))+", "+frac(gC(p[0],p[1]))]})});
+        board("n",[{h:"profile"},{h:"rule"},{h:"(x, y)",num:1},{h:"payoffs",num:1},{h:"deviation gains",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("n-verdict","fixed","The best-response curves cross three times. At each crossing neither player gains by deviating: (1, 1), (0, 0) and (1/6, 5/6). The mixed one pays 5/6 to each, the same as max min, but it is stable.")}
+        else verdict("n-verdict","problem","Max min: row puts 5/6 on Theater fine, column 1/6 on Theater!. Each is guaranteed 5/6. But x is not optimal against y: the row player gains 10/3 by switching to Football!, and the column player 10/3 by switching to Theater!.")}});
+  }
+  $("n-go").addEventListener("click",function(){nDraw(true,true)});$("n-again").addEventListener("click",function(){nDraw(false,true);$("n-go").focus()});
+
+  /* 2 · Zero-sum: RPS, row payoff A (slide 11), MWU both, eta = 0.1. */
+  var A2=[[0,-1,1],[1,0,-1],[-1,1,0]],ETA2=0.1,T2=1000,Z2=[];
+  (function(){var x=[0.5,0.3,0.2],y=[0.2,0.3,0.5],sx=[0,0,0],sy=[0,0,0],Rx=[0,0,0],Ry=[0,0,0],cx=0,cy=0;
+    for(var t=1;t<=T2;t++){for(var i=0;i<3;i++){sx[i]+=x[i];sy[i]+=y[i]}
+      var ux=A2.map(function(r){return r[0]*y[0]+r[1]*y[1]+r[2]*y[2]}),uy=[0,1,2].map(function(j){return -(A2[0][j]*x[0]+A2[1][j]*x[1]+A2[2][j]*x[2])});
+      var ex=ux[0]*x[0]+ux[1]*x[1]+ux[2]*x[2],ey=uy[0]*y[0]+uy[1]*y[1]+uy[2]*y[2];for(var j=0;j<3;j++){Rx[j]+=ux[j]-ex;Ry[j]+=uy[j]-ey}
+      Z2.push({x:x.slice(),y:y.slice(),ax:sx.map(function(v){return v/t}),ay:sy.map(function(v){return v/t}),eps:Math.max(Math.max.apply(null,Rx),Math.max.apply(null,Ry))/t});
+      x=x.map(function(v,i){return v*Math.exp(ETA2*ux[i])});var s=x[0]+x[1]+x[2];x=x.map(function(v){return v/s});
+      y=y.map(function(v,i){return v*Math.exp(ETA2*uy[i])});s=y[0]+y[1]+y[2];y=y.map(function(v){return v/s})}})();
+  function dU(v){return Math.max(Math.abs(v[0]-1/3),Math.abs(v[1]-1/3),Math.abs(v[2]-1/3))}
+  function gap2(x,y){var bx=Math.max.apply(null,A2.map(function(r){return r[0]*y[0]+r[1]*y[1]+r[2]*y[2]})),by=Math.max.apply(null,[0,1,2].map(function(j){return -(A2[0][j]*x[0]+A2[1][j]*x[1]+A2[2][j]*x[2])}));return bx+by}
+  var TA=[60,230],TB=[280,230],TT=[170,40];function bary(p){return [p[0]*TA[0]+p[1]*TB[0]+p[2]*TT[0],p[0]*TA[1]+p[1]*TB[1]+p[2]*TT[1]]}
+  function pv(p){return "("+p.map(function(v){return v.toFixed(3)}).join(", ")+")"}
+  var FR2=50,PER2=T2/FR2;
+  function zDraw(good,auto){
+    swapButtons("z",good);clearVerdict("z");/*iters*/
+    (function(){var pay=function(x,y){var s=0;for(var i=0;i<3;i++)for(var j=0;j<3;j++)s+=x[i]*A2[i][j]*y[j];return s};
+      var G=[{name:"iterate sequence",cls:"r-gd",cols:["x<sub>t</sub> (R, P, S)","payoff x<sub>t</sub>ᵀAy<sub>t</sub>","sum of gains"]}];if(good)G.push({name:"average sequence",cls:"r-new",cols:["x̄<sub>t</sub> (R, P, S)","payoff x̄ᵀAȳ","sum of gains"]});
+      var R=[];[1,2,3,5,10,50,100,250,500,750,1000].forEach(function(t){var c=Z2[t-1],r=[commas(t),pv(c.x),fmt(pay(c.x,c.y),3),gap2(c.x,c.y).toFixed(3)];if(good)r.push(pv(c.ax),fmt(pay(c.ax,c.ay),3),gap2(c.ax,c.ay).toFixed(3));R.push(r)});
+      iters("z","round t",G,R)})();
+    $("z-rule").innerHTML="<li>multiplicative weights, both players: x<sub>t+1</sub>(i) ∝ x<sub>t</sub>(i) exp(η u<sub>t</sub>(i)), η = 0.1</li><li>ε<sub>T</sub> = max of the two players' regrets / T</li>"+(good?"<li>(x̄, ȳ) is an ε<sub>T</sub>-approximate Nash equilibrium: each player gains at most ε<sub>T</sub> by deviating</li>":"");
+    $("z-plot").setAttribute("aria-label",good?"Row player's strategies on the simplex: the iterates spiral out toward the corners; the averages close in on (1/3, 1/3, 1/3).":"Row player's iterates on the simplex spiral out toward the corners and do not settle.");
+    players.z.load({n:FR2,auto:auto,label:function(k){return "round "+commas(Math.max(1,k*PER2))+" of "+commas(T2)},delay:function(){return 130},
+      render:function(k){var t=Math.max(1,k*PER2),svg=$("z-plot");svg.replaceChildren();
+        el("polygon",{points:[TA,TB,TT].map(function(p){return p.join(",")}).join(" "),fill:"#fbfcfb",stroke:"#8a9694"},svg);
+        txt("rock",TA[0]-4,TA[1]+16,"",svg,"middle");txt("paper",TB[0]+4,TB[1]+16,"",svg,"middle");txt("scissors",TT[0],TT[1]-8,"",svg);
+        var P=[];for(var i=0;i<t;i+=2)P.push(bary(Z2[i].x));path(svg,P,{stroke:"#7d2a33","stroke-width":1,opacity:.6});var c=Z2[t-1];ring(svg,bary(c.x),"r-gd");
+        if(good){var Q=[];for(var j=0;j<t;j+=2)Q.push(bary(Z2[j].ax));polyline(svg,Q,"r-new");ring(svg,bary(c.ax),"r-new")}
+        var U=bary([1/3,1/3,1/3]);el("circle",{cx:U[0],cy:U[1],r:4,fill:"#1d292b"},svg);txt("Nash (1/3, 1/3, 1/3)",U[0]+8,U[1]+4,"lbl note",svg,"start");
+        var B=axes(svg,370,630,24,210,T2,good?1:2.2,[0,500,1000],good?[0,0.5,1]:[0,1,2],"round","exploitability (sum of gains)"),gx=B[0],gy=B[1];
+        var G1=[];for(var a=0;a<t;a+=5)G1.push([gx(a+1),gy(Math.min(good?1:2.2,gap2(Z2[a].x,Z2[a].y)))]);path(svg,G1,{stroke:"#7d2a33","stroke-width":1,opacity:.7});
+        if(good){var G2=[];for(var b=0;b<t;b+=5)G2.push([gx(b+1),gy(Math.min(1,gap2(Z2[b].ax,Z2[b].ay)))]);polyline(svg,G2,"r-new")}
+        $("z-now").innerHTML="round "+commas(t)+": iterate "+pv(c.x)+", gain <span class='bad'>"+gap2(c.x,c.y).toFixed(3)+"</span>"+(good?"; average "+pv(c.ax)+", gain <b>"+gap2(c.ax,c.ay).toFixed(3)+"</b> ≤ 2ε = "+(2*c.eps).toFixed(3):"");
+        var rows=[{cls:"r-gd",name:"iterate sequence",cells:["(x<sub>t</sub>, y<sub>t</sub>)",pv(c.x),gap2(c.x,c.y).toFixed(3)]}];
+        if(good)rows.push({cls:"r-new",name:"average sequence",cells:["(x̄, ȳ)",pv(c.ax),gap2(c.ax,c.ay).toFixed(3)]});
+        /*legend*/legend(svg,good?[["iterates","r-gd"],["averages","r-new"]]:[["iterates","r-gd"]],-1,24);board("z",[{h:"sequence"},{h:"rule"},{h:"row player's strategy",num:1},{h:"sum of gains",num:1}],rows)},
+      finish:function(){var c=Z2[T2-1];
+        if(good){verdict("z-verdict","fixed","Average sequence after 1,000 rounds: "+pv(c.ax)+". The players' total gain from deviating is "+gap2(c.ax,c.ay).toFixed(3)+", within 2ε = "+(2*c.eps).toFixed(3)+": an approximate Nash equilibrium, (1/3, 1/3, 1/3) in the limit.")}
+        else verdict("z-verdict","problem","The iterate sequence circles and drifts toward the corners: at round 1,000 the row player plays "+pv(c.x)+", and the players could together gain "+gap2(c.x,c.y).toFixed(2)+" by deviating.")}});
+  }
+  $("z-go").addEventListener("click",function(){zDraw(true,true)});$("z-again").addEventListener("click",function(){zDraw(false,true);$("z-go").focus()});
+
+  /* 3 · Correlate: payoffs STOP/GO (slide 57). Mixed NE: STOP with p = 100/101 (indifference 0 = (1 − p)(−100) + p). */
+  var P3=100/101,N3=2000,MIX3=[],CE3=[];
+  (function(){var r=lcg(23),u=0,c=0,uc=0;for(var t=1;t<=N3;t++){var a=r()<P3?0:1,b=r()<P3?0:1;var pay=a&&b?-100:a?1:0;u+=pay;if(a&&b)c++;MIX3.push({u:u/t,c:c});
+      var z=r()<0.5;uc+=z?1:0;CE3.push({u:uc/t,c:0})}})();
+  var FR3=50,PER3=N3/FR3;
+  function cDraw(good,auto){
+    swapButtons("c",good);clearVerdict("c");/*iters*/
+    (function(){var c=["average payoff","crashes so far"],G=[{name:"mixed Nash",cls:"r-gd",cols:c}];if(good)G.push({name:"traffic light (CE)",cls:"r-new",cols:c});
+      var R=[];[1,2,5,10,50,100,250,500,1000,1500,2000].forEach(function(t){var m=MIX3[t-1],r=[commas(t),fmt(m.u,3),m.c];if(good)r.push(CE3[t-1].u.toFixed(3),0);R.push(r)});
+      iters("c","day t",G,R)})();
+    $("c-rule").innerHTML="<li>mixed Nash: STOP pays 0; GO pays p·1 + (1 − p)(−100). Indifference: p = 100/101 = "+P3.toFixed(4)+"</li><li>crash (GO, GO) with probability (1/101)² ≈ 0.01%; expected payoff 0 each</li>"+(good?"<li>traffic light: seeing STOP, the other sees GO: STOP pays 0, GO pays −100, so obey; seeing GO: GO pays 1, STOP 0, so obey</li>":"");
+    $("c-plot").setAttribute("aria-label",good?"Average payoff over 2,000 days: about 0.5 per player with the traffic light, about 0 with independent mixing.":"Average payoff over 2,000 days of independent mixing: about 0 per player, with rare crashes.");
+    players.c.load({n:FR3,auto:auto,label:function(k){return "day "+commas(k*PER3)+" of "+commas(N3)},delay:function(){return 120},
+      render:function(k){var t=k*PER3,svg=$("c-plot");svg.replaceChildren();
+        var A=axes(svg,60,630,20,206,N3,1,[0,500,1000,1500,2000],[0,0.25,0.5,0.75,1],"day","average payoff, row player"),sx=A[0],sy=A[1];
+        var P=[];for(var i=1;i<=t;i+=10)P.push([sx(i),sy(Math.max(0,Math.min(1,MIX3[i-1].u)))]);polyline(svg,P,"r-gd");
+        if(good){var Q=[];for(var j=1;j<=t;j+=10)Q.push([sx(j),sy(CE3[j-1].u)]);polyline(svg,Q,"r-new")}
+        var m=t?MIX3[t-1]:{u:0,c:0},e=t?CE3[t-1]:{u:0,c:0};
+        $("c-now").innerHTML="day "+commas(t)+": independent mixing average <span class='bad'>"+m.u.toFixed(3)+"</span>, crashes "+m.c+(good?"; traffic light average <b>"+e.u.toFixed(3)+"</b>, crashes 0":"");
+        var rows=[{cls:"r-gd",name:"mixed Nash",cells:["each plays STOP w.p. 100/101, independently",m.u.toFixed(3),String(m.c)]}];
+        if(good)rows.push({cls:"r-new",name:"traffic light (CE)",cells:["recommend (STOP, GO) or (GO, STOP), 50/50",e.u.toFixed(3),"0"]});
+        /*legend*/legend(svg,good?[["mixed Nash","r-gd"],["traffic light (CE)","r-new"]]:[["mixed Nash","r-gd"]],-1,24);board("c",[{h:"play"},{h:"rule"},{h:"average payoff",num:1},{h:"crashes",num:1}],rows)},
+      finish:function(){
+        if(good){verdict("c-verdict","fixed","With the traffic light: fair, social welfare 1, and no accidents. Average payoff "+CE3[N3-1].u.toFixed(3)+" for the row player. Obeying is a best response, so this is an equilibrium, but no mixed strategies create it.")}
+        else verdict("c-verdict","problem","Independent mixing: both players stop on about 98% of days, so the expected payoff is 0 for each, and every day carries a ≈0.01% risk of a −100 crash ("+MIX3[N3-1].c+" in these 2,000 days). Average payoff "+MIX3[N3-1].u.toFixed(3)+".")}});
+  }
+  $("c-go").addEventListener("click",function(){cDraw(true,true)});$("c-again").addEventListener("click",function(){cDraw(false,true);$("c-go").focus()});
+
+  /* 4 · No-regret: slide 64's game. CCE gap of a joint distribution D = max over players and fixed actions of the gain. */
+  var U1=[[-100,2,2],[0,1,1],[0,0,0]],U2=[[-100,0,0],[2,1,1],[2,0,0]],ACT="GYR",T4=2000,ETA4=0.01;
+  function cceGap(D){var e1=0,e2=0,g=0,i,j,a;for(i=0;i<3;i++)for(j=0;j<3;j++){e1+=D[i][j]*U1[i][j];e2+=D[i][j]*U2[i][j]}
+    for(a=0;a<3;a++){var d1=0,d2=0;for(i=0;i<3;i++)for(j=0;j<3;j++){d1+=D[i][j]*U1[a][j];d2+=D[i][j]*U2[i][a]}g=Math.max(g,d1-e1,d2-e2)}return {g:g,e1:e1,e2:e2}}
+  function br1(j,prev){var b=prev,v=U1[prev][j];for(var a=0;a<3;a++)if(U1[a][j]>v){v=U1[a][j];b=a}return b}
+  function br2(i,prev){var b=prev,v=U2[i][prev];for(var a=0;a<3;a++)if(U2[i][a]>v){v=U2[i][a];b=a}return b}
+  var BR4=[],MW4=[];
+  (function(){var a=2,b=2,J=[[0,0,0],[0,0,0],[0,0,0]],seq=[];for(var t=1;t<=T4;t++){J[a][b]++;seq.push(ACT[a]+ACT[b]);var D=J.map(function(r){return r.map(function(v){return v/t})});var s=cceGap(D);BR4.push({g:s.g,u:s.e1,last:ACT[a]+ACT[b]});var na=br1(b,a),nb=br2(a,b);a=na;b=nb}
+    var L1=[0,0,0],L2=[0,0,0],K=[[0,0,0],[0,0,0],[0,0,0]];
+    for(var t2=1;t2<=T4;t2++){var m1=Math.max.apply(null,L1),m2=Math.max.apply(null,L2),w1=L1.map(function(v){return Math.exp(ETA4*(v-m1))}),w2=L2.map(function(v){return Math.exp(ETA4*(v-m2))}),s1=w1[0]+w1[1]+w1[2],s2=w2[0]+w2[1]+w2[2],x=w1.map(function(v){return v/s1}),y=w2.map(function(v){return v/s2});
+      for(var i=0;i<3;i++)for(var j=0;j<3;j++)K[i][j]+=x[i]*y[j];
+      for(var i2=0;i2<3;i2++){L1[i2]+=U1[i2][0]*y[0]+U1[i2][1]*y[1]+U1[i2][2]*y[2];L2[i2]+=U2[0][i2]*x[0]+U2[1][i2]*x[1]+U2[2][i2]*x[2]}
+      var D2=K.map(function(r){return r.map(function(v){return v/t2})}),s3=cceGap(D2);MW4.push({g:s3.g,u:s3.e1,x:x,y:y,D:D2})}})();
+  var FR4=50,PER4=T4/FR4;
+  function rDraw(good,auto){
+    swapButtons("r",good);clearVerdict("r");/*iters*/
+    (function(){var G=[{name:"best responses",cls:"r-gd",cols:["play (row, column)","average payoff, row","gap ε"]}];if(good)G.push({name:"multiplicative weights",cls:"r-new",cols:["x<sub>t</sub> (G, Y, R)","average payoff, row","gap ε"]});
+      var p3=function(v){return "("+v.map(function(z){return z.toFixed(2)}).join(", ")+")"};
+      var R=[];[1,2,3,4,5,6,10,100,500,1000,2000].forEach(function(t){var b=BR4[t-1],r=[commas(t),b.last,fmt(b.u,2),b.g.toFixed(2)];if(good){var m=MW4[t-1];r.push(p3(m.x),fmt(m.u,3),m.g.toFixed(3))}R.push(r)});
+      iters("r","round t",G,R)})();
+    $("r-rule").innerHTML="<li>The gap ε is the largest gain any player could get by committing to one fixed action against the average play. It equals the worse of the two regrets divided by T, and the average play is an ε-approximate coarse correlated equilibrium.</li>"+(good?"<li>multiplicative weights, both players: x<sub>t+1</sub>(a) ∝ exp(η Σ<sub>s≤t</sub> u<sub>s</sub>(a)), η = 0.01 (payoffs range over 102, so η is small)</li><li>average play D = (1/T) Σ x<sub>t</sub> ⊗ y<sub>t</sub></li>":"<li>best response to the other's last action, from (R, R); ties keep the current action</li>");
+    $("r-plot").setAttribute("aria-label",good?"Gap ε to a coarse correlated equilibrium for the average play over 2,000 rounds: best-response dynamics stays near 50; multiplicative weights falls to "+MW4[T4-1].g.toFixed(3)+".":"Gap ε to a coarse correlated equilibrium for the average play under best-response dynamics: about 50, off the chart.");
+    players.r.load({n:FR4,auto:auto,label:function(k){return "round "+commas(Math.max(1,k*PER4))+" of "+commas(T4)},delay:function(){return 120},
+      render:function(k){var t=Math.max(1,k*PER4),svg=$("r-plot");svg.replaceChildren();
+        var A=axes(svg,60,630,20,206,T4,2,[0,500,1000,1500,2000],[0,0.5,1,1.5,2],"round","gap ε to a coarse correlated equilibrium"),sx=A[0],sy=A[1];
+        txt("best responses: gap "+BR4[t-1].g.toFixed(1)+" ↑ (cycle "+BR4[Math.max(0,t-2)].last+" → "+BR4[t-1].last+")",sx(T4)-4,sy(1.92),"lbl note r-gd",svg,"end");
+        if(good){var Q=[];for(var j=0;j<t;j+=10)Q.push([sx(j+1),sy(Math.min(2,MW4[j].g))]);polyline(svg,Q,"r-new");ring(svg,Q[Q.length-1],"r-new")}
+        var b=BR4[t-1],m=MW4[t-1];
+        $("r-now").innerHTML="round "+commas(t)+": best responses gap <span class='bad'>"+b.g.toFixed(2)+"</span>, payoff "+fmt(b.u,2)+(good?"; multiplicative weights gap <b>"+m.g.toFixed(3)+"</b>, payoff "+m.u.toFixed(3):"");
+        var rows=[{cls:"r-gd",name:"best responses",cells:["best response to the last action",fmt(b.u,2),b.g.toFixed(2)]}];
+        if(good)rows.push({cls:"r-new",name:"multiplicative weights",cells:["no-regret, η = 0.01",m.u.toFixed(3),m.g.toFixed(3)]});
+        /*legend*/legend(svg,good?[["best responses","r-gd"],["multiplicative weights","r-new"]]:[["best responses","r-gd"]],-1,44);board("r",[{h:"dynamics"},{h:"rule"},{h:"average payoff, row",num:1},{h:"CCE gap",num:1}],rows)},
+      finish:function(){var m=MW4[T4-1];
+        if(good){verdict("r-verdict","fixed","Multiplicative weights: after 2,000 rounds the average play is an ε-approximate coarse correlated equilibrium with ε = "+m.g.toFixed(3)+"; no player gains more than that by committing to a fixed action. Its average payoff is "+m.u.toFixed(3)+".")}
+        else verdict("r-verdict","problem","Best responses to the last action cycle between (G, G) and (Y, Y): half the rounds are crashes. Average payoff "+fmt(BR4[T4-1].u,1)+"; committing to Y would gain "+BR4[T4-1].g.toFixed(1)+". The average play is far from any equilibrium.")}});
+  }
+  $("r-go").addEventListener("click",function(){rDraw(true,true)});$("r-again").addEventListener("click",function(){rDraw(false,true);$("r-go").focus()});
+
+
+  /* 0 · Overview: the unit's main method on a simple example; chart grows with the run, table shows every step */
+  function overviewData(){var eta=0.3,Sx=0,Sy=0,ax=0,ay=0,AX=[],AY=[],rows=[];
+    var gx=Math.log(0.8/0.2)/eta,gy=Math.log(0.3/0.7)/eta;  /* score differences giving the starting strategies */
+    for(var t=0;t<=200;t++){var x=1/(1+Math.exp(-eta*gx)),y=1/(1+Math.exp(-eta*gy));
+      if(t>0){ax+=x;ay+=y}AX.push(t?ax/t:x);AY.push(t?ay/t:y);
+      if(t>0&&(t<=5||t%25===0||t===10))rows.push([t,x.toFixed(3),y.toFixed(3),(ax/t).toFixed(3),(ay/t).toFixed(3)]);
+      if(t===200)break;
+      gx+=2*(2*y-1);gy+=-2*(2*x-1)}
+    return {n:200,delay:35,xlab:"round",y:[0,1],yt:[0,0.5,1],ylab:"average probability of heads",series:[{name:"x̄ =",color:"#1f6b5c",vals:AX,fmt:function(v){return v.toFixed(3)}},{name:"ȳ =",color:"#7d2a33",vals:AY,dash:"5 3",dy:12,fmt:function(v){return v.toFixed(3)}}],
+      head:["round t","x<sub>t</sub>: row plays heads","y<sub>t</sub>: column plays heads","x̄ average","ȳ average"],rows:rows,
+      aria:"Average probabilities of heads for both players over 200 rounds of multiplicative weights in matching pennies. Both settle close to one half (0.529 and 0.511 after 200 rounds)."}}
+  function overviewRun(){
+    var c=overviewData(),h="<tr>"+c.head.map(function(x){return "<th>"+x+"</th>"}).join("")+"</tr>";
+    c.rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});$("ov-log").innerHTML=h;
+    $("ov-plot").setAttribute("aria-label",c.aria);
+    players.ov.load({n:c.n,auto:false,label:function(k){return c.xlab+" "+k+" of "+c.n},delay:function(){return c.delay||500},finish:function(){},
+      render:function(k){var svg=$("ov-plot");svg.replaceChildren();if(c.render){c.render(svg,k);return}var W=640,H=240,pl=56,pr=150,pt=16,pb=30;
+        var sx=function(t){return pl+t/c.n*(W-pl-pr)},sy=function(v){return pt+(c.y[1]-v)/(c.y[1]-c.y[0])*(H-pt-pb)};
+        c.yt.forEach(function(v){el("line",{x1:pl,y1:sy(v),x2:W-pr,y2:sy(v),stroke:"#dfe5e3"},svg);txt(String(v).replace("-","−"),pl-6,sy(v)+4,"",svg,"end")});
+        [0,Math.round(c.n/2),c.n].forEach(function(t){txt(String(t),sx(t),H-12,"",svg)});txt(c.xlab,W-pr+18,H-12,"",svg,"start");
+        txt(c.ylab,pl,pt-4,"",svg,"start");
+        c.series.forEach(function(se,j){var d="";for(var t=0;t<=k;t++){d+=(t?"L":"M")+sx(t).toFixed(1)+" "+sy(se.vals[t]).toFixed(1)}
+          el("path",{d:d,fill:"none",stroke:se.color,"stroke-width":2.4,"stroke-dasharray":se.dash||""},svg);
+          for(var u=0;u<=k;u++)el("circle",{cx:sx(u),cy:sy(se.vals[u]),r:u===k?4.5:2.4,fill:se.color},svg);
+          var ty=sy(se.vals[k])+4+(se.dy||0);var lb=txt(se.name+" "+se.fmt(se.vals[k]),sx(k)+8,ty,"",svg,"start");lb.setAttribute("fill",se.color);lb.setAttribute("font-weight","700")})}});
+  }
+
+  /* navigation: a step's run plays the first time its tab opens; leaving a tab pauses it */
+  var tabs=Array.from(document.querySelectorAll(".step")),panels=Array.from(document.querySelectorAll(".stage"));
+  var nextNames=['Nash','Zero-sum', 'Correlate', 'No-regret', ''];
+  function show(i,focus){var old=order[cur];if(old!==order[i])players[old].pause();cur=i;
+    tabs.forEach(function(t,n){t.setAttribute("aria-selected",String(n===i));t.tabIndex=n===i?0:-1});panels.forEach(function(p,n){p.hidden=n!==i});
+    $("prev").disabled=i===0;$("next").disabled=i===panels.length-1;$("next-label").textContent=nextNames[i]?"Next: "+nextNames[i]+" ":"";$("pcount").textContent=(i+1)+" of "+panels.length;
+    var pl=players[order[i]];if(!pl.played&&!pl.ended)pl.play();
+    if(focus)panels[i].querySelector("h2").focus()}
+  tabs.forEach(function(t,i){t.addEventListener("click",function(){show(i,false)});t.addEventListener("keydown",function(e){var j=null;if(e.key==="ArrowRight")j=(i+1)%tabs.length;if(e.key==="ArrowLeft")j=(i+tabs.length-1)%tabs.length;if(e.key==="Home")j=0;if(e.key==="End")j=tabs.length-1;if(j!==null){e.preventDefault();show(j,false);tabs[j].focus()}})});
+  $("prev").addEventListener("click",function(){show(cur-1,true)});$("next").addEventListener("click",function(){show(cur+1,true)});
+  nDraw(false,false);zDraw(false,false);cDraw(false,false);rDraw(false,false);overviewRun();show(0,false);
+})();
+</script>
+</body>
+</html>

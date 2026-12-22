@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faster/better than GD?</title>
+<!--
+  6.7205.1x Module 1, Unit 2 summary (lectures 1.3–1.4). TA draft, 2026-12-07; races added 2026-12-17. Code base: m1-u1.html.
+  Steps follow Pablo's deck Lecture_04.pptx, Optimization (II) slides 1–29 (1.3) and Optimization (III) slides 30–46 (1.4).
+  Title question: slide 36, "Faster/better than GD?". One slide section per step:
+    1 Gradients   slides 6–9   computing derivatives; finite differences n+1 evaluations (7); AutoDiff, reverse mode (8)
+    2 Geometry    slides 10–19 mirror descent; entropic mirror descent on the simplex (17); "Iterates always feasible" (19)
+    3 Samples     slides 20–26 SGD; full gradient too expensive (21); sample an index (22); constant stepsize -> neighborhood (26)
+    4 Curvature   slides 7, 33–35 Newton; f(x) = x + 9/x is slide 7's example with a = 9; GD at stepsize 0.2 and Newton from
+                  x = 1 reproduce slide 35's table to all 10 digits (checked in node)
+    5 Momentum    slides 37–40 heavy ball and Nesterov
+    6 Adaptive    slides 41–44 a stepsize per coordinate; AdaGrad (42), RMSProp (43), Adam (44)
+  Every step is a race: plain GD runs alone first (the problem); the button adds the new method on the same function, and both
+  play out together, with an iteration counter and, per method, its stepsize rule, current iterate and current loss.
+  Player as in m1-u1 (play/pause, step, replay; prefers-reduced-motion draws the finished race; verdict at the end).
+  Previews: step 2 -> m1_ps2_p1 (mirror map), m1_ps2_p2 (projection); step 3 -> m1_ps2_p3 (noise floor), m1_ps2_p4
+  (budgeting sample gradients), practice "SGD on a budget"; step 4 -> m1_ps2_p5 (Newton). Steps 5–6 prime heavy ball,
+  Nesterov, AdaGrad and Adam. Step 1 has no problem.
+  Slide check, 2026-12-17 (equation images read from the pptx): slide 7 FD formula and n+1; slide 17 x_{k+1} =
+  normalize(x_k o e^{-eta grad f(x_k)}); slide 22 theta_{k+1} = theta_k - eta_k grad f_i; slide 33 x_{k+1} = x_k - eta_k
+  (hess f)^{-1} grad f; slide 37/39 heavy ball x_{k+1} = x_k - alpha grad f(x_k) + beta (x_k - x_{k-1}); slide 38 Nesterov
+  x_{k+1} = y_k - alpha grad f(y_k), y_k = (1 + beta) x_k - beta x_{k-1}, "replacing Q with sqrt Q"; slide 42 AdaGrad
+  x_{k+1,i} = x_{k,i} - eta g_{k,i}/(sqrt(G_{k,i}) + eps); slide 44 Adam (m, v, bias correction). The slides write the
+  condition number Q = L/mu, so this page does too.
+  NOT on the slides: the closed-form momentum parameters (slide 40 says only "If L, mu are known, closed-form expressions").
+  Heavy ball alpha = 4/(sqrt L + sqrt mu)^2, beta = ((sqrt Q - 1)/(sqrt Q + 1))^2 and Nesterov alpha = 1/L,
+  beta = (sqrt Q - 1)/(sqrt Q + 1) are the standard choices; slide 39's plot (mu = 1, L = 4, heavy ball rate 1/3) agrees.
+  Illustrative (not from the slides): step 1's function (n = 1,000 coordinates, curvatures 0.1 to 1, from all ones,
+  stepsize 1/L = 1) and its cost of 3 evaluations of f per reverse-mode gradient (the slide says only "a constant factor");
+  step 2's c and start; step 3's data; steps 5–6's bowls, starts, AdaGrad stepsize 2 and Adam stepsize 1 (beta1 = 0.9,
+  beta2 = 0.999, eps = 1e-8, the usual defaults). Step 4's function and numbers are the slides'.
+  Every number shown is computed in the page; spot checks in scratchpad sim2.js.
+-->
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{--ink:#1d292b;--muted:#5a676a;--line:#cfd7d5;--paper:#f7f8f5;--a:#a31f34;--grey:#7b8785;--bad:#7d2a33;--curve:#3d4a4d;
+        --grad:#8e3b74;--grad-w:#f6eaf2;--geo:#267153;--geo-w:#e8f3ec;--samp:#684a8f;--samp-w:#f0ebf7;
+        --curv:#9a5b00;--curv-w:#fff2d9;--mom:#006b68;--mom-w:#e4f3f1;--adapt:#245a7a;--adapt-w:#e4eef5}
+  body{margin:0;padding:18px 16px 26px;background:var(--paper);color:var(--ink);font:16px/1.45 Arial,Helvetica,sans-serif}
+  main{max-width:840px;margin:auto}
+  button{font:inherit;cursor:pointer}button:disabled{cursor:default;opacity:.45}
+  button:focus-visible,h2:focus-visible{outline:3px solid #176ca5;outline-offset:3px}
+  [hidden]{display:none!important}
+  [data-tone="grad"]{--tone:var(--grad);--wash:var(--grad-w)}[data-tone="geo"]{--tone:var(--geo);--wash:var(--geo-w)}
+  [data-tone="samp"]{--tone:var(--samp);--wash:var(--samp-w)}[data-tone="curv"]{--tone:var(--curv);--wash:var(--curv-w)}
+  [data-tone="mom"]{--tone:var(--mom);--wash:var(--mom-w)}[data-tone="adapt"]{--tone:var(--adapt);--wash:var(--adapt-w)}
+  .eyebrow{margin:0 0 3px;color:var(--a);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+  h1{margin:0 0 14px;font:500 clamp(28px,5vw,38px)/1.1 Georgia,"Times New Roman",serif}
+  .steps{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .step{display:grid;justify-items:center;gap:1px;padding:7px 4px;border:1px solid var(--line);border-top:4px solid var(--tone);border-radius:4px;background:#fff;color:#4a5659;font-size:14px}
+  .step b{font:700 12px "Courier New",monospace;color:var(--tone)}
+  .step[aria-selected="true"]{background:var(--wash);border-color:var(--tone);color:var(--ink);font-weight:700}
+  .stage{position:relative;padding:20px 20px 18px;border:1px solid var(--line);border-top:5px solid var(--tone);border-radius:8px;background:#fff}
+  .kicker{margin:0 0 2px;color:var(--tone);font:700 13px "Courier New",monospace;text-transform:uppercase}
+  h2{margin:0 0 14px;font:500 clamp(22px,4.2vw,29px)/1.22 Georgia,"Times New Roman",serif}
+  h2 .m,.m{font-family:"Courier New",monospace;font-size:.92em}
+
+  .plot{display:block;width:100%;height:auto;max-width:640px;margin:0 auto}
+  .plot text{font:12px Arial,sans-serif;fill:var(--muted)}
+  .plot .axis{stroke:#b9c2c0;stroke-width:1}
+  .plot .path{fill:none;stroke-width:1.8}
+  .plot .path.thin{stroke-width:1}
+  .plot .path.bad{stroke:var(--bad)}.plot .path.good{stroke:var(--tone)}
+  .plot .pt{stroke:#fff;stroke-width:1}
+  .plot .pt.bad{fill:var(--bad)}.plot .pt.good{fill:var(--tone)}
+  .plot .ring{fill:none;stroke:#d5dcda;stroke-width:1}
+  .plot .lbl{font-weight:700}
+  .plot .note{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}.plot .lbl.bad{fill:var(--bad)}.plot .lbl.good{fill:var(--tone)}
+  .plot .star{fill:var(--ink)}
+  .plot .grid{stroke:#eef1f0;stroke-width:1}
+  .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+  .pair figure{margin:0}.pair figcaption{font-size:13px;color:var(--muted);text-align:center}
+  table.iter{margin-top:14px}table.iter th.r-gd,table.iter th.r-new,table.iter th.r-alt,table.iter th.r-rms{text-align:center;border-bottom:2px solid currentColor}
+  table.log{margin:8px auto 0;border-collapse:collapse;font:14px "Courier New",monospace}
+  table.log th,table.log td{padding:3px 12px;border-bottom:1px solid var(--line);text-align:right}
+  table.log th{font:700 12px Arial,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  table.log td.b{color:var(--tone);font-weight:700}
+  table.log td.neg{color:var(--bad);font-weight:700}
+  .tablewrap{overflow-x:auto}
+
+  /* races: player, scoreboard, racer colours */
+  .player{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;margin:6px 0 0}
+  .player button{min-height:40px;min-width:44px;padding:6px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+  .player button[data-act="play"]{min-width:86px;border-color:var(--tone);color:var(--tone);font-weight:700}
+  .player .pk{min-width:12em;color:var(--muted);font:14px "Courier New",monospace;text-align:center}
+  table.board{width:100%;margin:10px 0 0;border-collapse:collapse;font:14px/1.35 "Courier New",monospace}
+  table.board th{padding:4px 8px;border-bottom:2px solid var(--line);color:var(--muted);font:700 12px Arial,sans-serif;text-align:left}
+  table.board td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.board td.num{text-align:right;white-space:nowrap;font-weight:700}
+  table.board th.num{text-align:right}
+  table.board .who{font:700 14px Arial,sans-serif;white-space:nowrap}
+  table.board .rule{color:var(--muted);font-size:13px}
+  .sw{display:inline-block;width:18px;height:0;margin:0 6px 3px 0;border-top:3px solid;vertical-align:middle}
+  .r-gd{color:var(--bad)}.r-new{color:var(--tone)}.r-alt{color:#24333a}
+  .r-rms{color:#6a3d8f}
+  .sw.r-alt{border-top-style:dashed}.sw.r-rms{border-top-style:dotted}
+  .plot .rp.r-rms{stroke:#6a3d8f;stroke-dasharray:2 3}.plot .rd.r-rms{fill:#6a3d8f}.plot .rc.r-rms{stroke:#6a3d8f}.plot .lbl.r-rms{fill:#6a3d8f}
+  .plot .leg{fill:#fff;fill-opacity:.92;stroke:#cfd7d5}
+  .plot .rp{fill:none;stroke-width:1.8}.plot .rp.r-gd{stroke:var(--bad)}.plot .rp.r-new{stroke:var(--tone)}.plot .rp.r-alt{stroke:#24333a;stroke-dasharray:5 3}
+  .plot .rd{stroke:#fff;stroke-width:1}.plot .rd.r-gd{fill:var(--bad)}.plot .rd.r-new{fill:var(--tone)}.plot .rd.r-alt{fill:#24333a}
+  .plot .rc{fill:none;stroke-width:2}.plot .rc.r-gd{stroke:var(--bad)}.plot .rc.r-new{stroke:var(--tone)}.plot .rc.r-alt{stroke:#24333a}
+  .plot .fn{fill:none;stroke:var(--curve);stroke-width:2}
+  .plot .tri{fill:#f3f6f5;stroke:var(--curve);stroke-width:1.5}
+  .plot .lbl.r-gd{fill:var(--bad)}.plot .lbl.r-new{fill:var(--tone)}.plot .lbl.r-alt{fill:#24333a}
+  details.src{margin:8px 0 0;font-size:14px;color:var(--muted)}details.src summary{cursor:pointer;min-height:32px}
+
+  .verdict{margin:16px 0 6px;font:21px/1.32 Georgia,"Times New Roman",serif}
+  .verdict.problem{color:var(--bad)}.verdict.fixed{color:var(--tone)}
+  .changed{margin:4px 0 14px;padding:12px 14px;border-left:5px solid var(--tone);background:var(--wash);font:18px/1.42 Georgia,"Times New Roman",serif}
+  .changed b{display:block;margin-bottom:2px;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .act{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .go{display:inline-grid;justify-items:start;gap:1px;min-height:52px;padding:8px 18px;border:2px solid var(--tone);border-radius:7px;background:var(--tone);color:#fff;font-size:17px;font-weight:700}
+  .go small{font-size:12px;font-weight:400;opacity:.85}
+  .again{min-height:44px;padding:8px 12px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:14px}
+
+  .pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+  .pager button{min-height:46px;padding:8px 14px;border:1px solid #8a9694;border-radius:6px;background:#fff;color:var(--ink);font-size:15px}
+  .pcount{color:#5b686b;font:13px "Courier New",monospace}
+
+  @media(max-width:640px){
+    body{padding:12px 8px 22px}.stage{padding:15px 11px}
+    .verdict{font-size:18px}.changed{font-size:16px}
+    .steps{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .step{font-size:12px}.wide{display:none}
+    .pair{grid-template-columns:minmax(0,1fr)}
+    .plot text{font-size:17px}
+    table.log{font-size:12px}table.log th,table.log td{padding:3px 6px}
+    table.board tr:first-child{display:none}table.board tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;padding:6px 0;border-bottom:1px solid var(--line)}table.board td{border:0;padding:1px 0}table.board td.who{flex:1 0 100%;font-size:13px}table.board td.rule{flex:1 0 100%;font-size:12px}table.board td.num{font-size:13px}table.board td.num::before{content:attr(data-l) " ";color:var(--muted);font-weight:400}
+  }
+  @media(max-width:430px){.step{font-size:11px;padding:6px 2px}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+  .calc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 18px;margin:10px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--tone);border-radius:4px;background:#fbfcfb;font:14px/1.5 "Courier New",monospace}
+  .calc h3{grid-column:1/-1;margin:0;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .calc ol{margin:0;padding:0 0 0 1.4em}.calc li{margin:0}
+  @media(max-width:640px){.calc{grid-template-columns:minmax(0,1fr);padding:9px 10px;font-size:13px}}
+
+  .explain{margin:-4px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .explain p{margin:0}.explain p+p{margin-top:8px}
+  .explain b{color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;margin-right:6px}
+  .calc .why .why-list{margin:6px 0 0;padding-left:22px}.calc .why .why-list li{margin:3px 0}
+  .calc .why{grid-column:1/-1;margin:2px 0 8px;font:17px/1.45 Georgia,"Times New Roman",serif;color:var(--ink,#1d292b)}
+  .calc ol:empty{display:none}.calc .tablewrap,.calc .tablewrap+*{grid-column:1/-1}.calc .tablewrap{margin-top:6px}
+  .act{margin-top:14px}
+  [data-tone="intro"]{--tone:#3b4a4c;--wash:#eef1f0}
+  .summary{margin:-4px 0 16px;font:italic 21px/1.4 Georgia,"Times New Roman",serif}
+  .defs{margin:0 0 16px;padding:0;list-style:none;display:grid;gap:8px}
+  .defs li{padding:9px 14px;border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:4px;background:#fbfcfb;font:17px/1.45 Georgia,"Times New Roman",serif}
+  .defs li b{display:block;color:var(--tone);font:700 12px Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+  .defs .src{color:var(--muted);font:12px Arial,sans-serif}
+  table.olog{margin:8px auto 0;border-collapse:collapse;font:13px "Courier New",monospace}
+  table.olog th,table.olog td{padding:2px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  table.olog th{font:700 11px Arial,sans-serif;color:var(--muted)}
+  @media(max-width:640px){.explain,.calc .why,.defs li{font-size:16px}.summary{font-size:18px}}
+  @media(max-width:560px){.steps{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Unit 2 synthesis</p>
+  <h1>Faster/better than GD?</h1>
+  <nav class="steps" role="tablist" aria-label="Overview and steps">
+    <button class="step" role="tab" id="tab-o" aria-controls="stage-o" data-tone="intro"><b>0</b>Overview</button>
+    <button class="step" role="tab" id="tab-1" aria-controls="stage-1" data-tone="grad"><b>1</b>Gradients</button>
+    <button class="step" role="tab" id="tab-2" aria-controls="stage-2" data-tone="geo"><b>2</b>Geometry</button>
+    <button class="step" role="tab" id="tab-3" aria-controls="stage-3" data-tone="samp"><b>3</b>Samples</button>
+    <button class="step" role="tab" id="tab-4" aria-controls="stage-4" data-tone="curv"><b>4</b>Curvature</button>
+    <button class="step" role="tab" id="tab-5" aria-controls="stage-5" data-tone="mom"><b>5</b>Momentum</button>
+    <button class="step" role="tab" id="tab-6" aria-controls="stage-6" data-tone="adapt"><b>6</b>Adaptive</button>
+  </nav>
+
+  <!-- 0 · Overview: summary, definitions (slide wording), the unit's main method on a simple example (illustrative) -->
+  <section class="stage" id="stage-o" role="tabpanel" aria-labelledby="tab-o" data-tone="intro">
+    <p class="kicker">0 · Overview</p>
+    <h2 tabindex="-1">Summary</h2>
+    <p class="summary">Improving on gradient descent (GD), by making each step cheaper or each step go further.</p>
+    <ul class="defs">
+      <li><b>Definition 1: Automatic differentiation</b>Represent <span class="m">f</span> in terms of a directed acyclic graph (DAG); use the graph to simultaneously evaluate <span class="m">f</span> and its gradient. Reverse mode (backpropagation): forward pass evaluates function, backward pass derivatives. <span class="src">(slide 8)</span></li>
+      <li><b>Definition 2: Mirror descent</b>At each step, minimize the linear approximation of <span class="m">f</span>, plus a Bregman penalty (so we don't go too far). On the simplex: “exponentiated gradient”, <span class="m">x<sub>k+1</sub> = normalize(x<sub>k</sub> ∘ e<sup>−η∇f(x<sub>k</sub>)</sup>)</span>. <span class="src">(slides 14–17)</span></li>
+      <li><b>Definition 3: Stochastic gradient descent (SGD)</b>For <span class="m">f(θ) = (1/N) Σ<sub>i</sub> f(θ, x<sub>i</sub>)</span>: randomly sample a data point <span class="m">x<sub>i</sub></span>, and update using only its gradient, <span class="m">θ<sub>k+1</sub> = θ<sub>k</sub> − η<sub>k</sub>∇f(θ<sub>k</sub>, x<sub>i</sub>)</span>. <span class="src">(slide 22)</span></li>
+      <li><b>Definition 4: Newton's method</b>Use the inverse Hessian as a preconditioner: <span class="m">x<sub>k+1</sub> = x<sub>k</sub> − η<sub>k</sub>(∇²f(x<sub>k</sub>))<sup>−1</sup>∇f(x<sub>k</sub>)</span>. <span class="src">(slide 33)</span></li>
+      <li><b>Definition 5: Momentum (heavy ball)</b>An additional term <span class="m">β(x<sub>k</sub> − x<sub>k−1</sub>)</span>, analogous to “inertia”: <span class="m">x<sub>k+1</sub> = x<sub>k</sub> − α∇f(x<sub>k</sub>) + β(x<sub>k</sub> − x<sub>k−1</sub>)</span>. <span class="src">(slide 37)</span></li>
+      <li><b>Definition 6: Nesterov acceleration</b><span class="m">x<sub>k+1</sub> = y<sub>k</sub> − α∇f(y<sub>k</sub>)</span>, with <span class="m">y<sub>k</sub> = (1 + β)x<sub>k</sub> − βx<sub>k−1</sub></span>. <span class="src">(slide 38)</span></li>
+      <li><b>Definition 7: Adaptive methods</b>Use a different stepsize (learning rate) for each coordinate, rescaled based on gradient history: AdaGrad (adaptive gradient), RMSProp (root mean square propagation) and Adam (adaptive moment estimation). <span class="src">(slides 41–44)</span></li>
+      <li><b>Definition 8: Condition number</b><span class="m">Q = L/μ</span>, the ratio of the largest to the smallest curvature. GD needs a number of steps that grows with <span class="m">Q</span>. <span class="src">(slides 20, 38)</span></li>
+    </ul>
+    <h2 tabindex="-1" style="font-size:22px">The baseline every step races: gradient descent on <span class="m">f = ½(x² + 25y²)</span>, from <span class="m">(10, 1.5)</span>, stepsize <span class="m">2/(L + μ) = 1/13</span>.</h2>
+    <svg class="plot" id="ov-plot" viewBox="0 0 640 240" role="img"></svg>
+    <div class="player" id="ov-player" role="group" aria-label="Animation controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="tablewrap"><table class="olog" id="ov-log" aria-label="Every step of the run"></table></div>
+  </section>
+
+  <section class="stage" id="stage-1" role="tabpanel" aria-labelledby="tab-1" data-tone="grad" hidden>
+    <p class="kicker">1 · Gradients</p>
+    <h2 tabindex="-1" id="g-h2">Computing derivatives: GD on <span class="m">f</span> with <span class="m">n = 1,000</span> variables, stepsize <span class="m">1/L = 1</span>, budget <span class="m">10,010</span> evaluations of <span class="m">f</span>.</h2>
+    <div class="explain"><p><b>The idea</b>Computing derivatives: GD needs the gradient <span class="m">∇f(x<sub>k</sub>)</span> at every step, and in machine learning <span class="m">f</span> has many variables. Finite differences approximate each partial derivative with one extra evaluation of <span class="m">f</span>: <span class="m">n + 1</span> evaluations for one gradient.</p><p><b>The example</b><span class="m">f = ½ Σ λ<sub>i</sub>x<sub>i</sub>²</span> with <span class="m">n = 1,000</span> variables, GD at stepsize <span class="m">1/L = 1</span>, and a budget of 10,010 evaluations of <span class="m">f</span>: enough for 10 finite-difference gradients. The cost of a reverse-mode gradient, 3 evaluations, is illustrative; the slide says “a constant factor”.</p></div>
+    <svg class="plot" id="g-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="g-player" role="group" aria-label="Race controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="g-calc"><h3 id="g-calh">The issue</h3><p class="why" id="g-why">Finite differences cost <span class="m">n + 1 = 1,001</span> evaluations of <span class="m">f</span> per gradient. The cost grows with <span class="m">n</span>, so the budget buys only 10 steps, and <span class="m">f − f*</span> is still 0.411.</p><ol id="g-rule"></ol><div class="tablewrap"><table class="board" id="g-board" aria-label="Race: each method's rule, iterate and loss"></table></div></div>
+    <div class="act"><button type="button" class="go" id="g-go">Automatic differentiation<small>reverse mode (backpropagation)</small></button><button type="button" class="again" id="g-again" hidden>Finite differences only</button></div>
+  </section>
+
+  <section class="stage" id="stage-2" role="tabpanel" aria-labelledby="tab-2" data-tone="geo" hidden>
+    <p class="kicker">2 · Geometry</p>
+    <h2 tabindex="-1" id="m-h2">Simplex (probabilities): minimize <span class="m">⟨c, p⟩</span>, <span class="m">c = (1, 0, −1)</span>, from <span class="m">p = (0.3, 0.4, 0.3)</span>, stepsize <span class="m">0.2</span>.</h2>
+    <div class="explain"><p><b>The idea</b>GD measures distance with the Euclidean norm. Some problems have their own geometry: on the simplex, <span class="m">p</span> is a probability vector, with nonnegative entries that sum to 1.</p><p><b>The example</b>Minimize <span class="m">⟨c, p⟩</span>, <span class="m">c = (1, 0, −1)</span>, over the simplex, from <span class="m">p = (0.3, 0.4, 0.3)</span>, stepsize <span class="m">0.2</span> (illustrative). The minimum over the simplex is <span class="m">−1</span>, at <span class="m">p = (0, 0, 1)</span>.</p></div>
+    <svg class="plot" id="m-plot" viewBox="0 0 640 300" role="img"></svg>
+    <div class="player" id="m-player" role="group" aria-label="Race controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="m-calc"><h3 id="m-calh">The issue</h3><p class="why" id="m-why">A gradient step ignores the constraint: <span class="m">p<sub>1</sub> = −0.10</span> at step 2, and the iterates leave the simplex. The value <span class="m">⟨c, p⟩ = −4.00</span> is not a value over probabilities.</p><ol id="m-rule"></ol><div class="tablewrap"><table class="board" id="m-board" aria-label="Race: each method's rule, iterate and loss"></table></div></div>
+    <div class="act"><button type="button" class="go" id="m-go">Entropic mirror descent<small>simplex/KL geometry</small></button><button type="button" class="again" id="m-again" hidden>Gradient descent only</button></div>
+  </section>
+
+  <section class="stage" id="stage-3" role="tabpanel" aria-labelledby="tab-3" data-tone="samp" hidden>
+    <p class="kicker">3 · Samples</p>
+    <h2 tabindex="-1" id="q-h2">Average of <span class="m">f(θ, x<sub>i</sub>) = ½(θ − x<sub>i</sub>)²</span> over <span class="m">N = 1,000</span> data points, from <span class="m">θ = 5</span>, stepsize <span class="m">0.05</span>, budget <span class="m">5,000</span> gradients of single terms.</h2>
+    <div class="explain"><p><b>The idea</b>In machine learning, <span class="m">f</span> is an average over the data points <span class="m">x<sub>i</sub></span>: <span class="m">f(θ) = (1/N) Σ<sub>i</sub> f(θ, x<sub>i</sub>)</span>. The full gradient goes through the whole dataset at every step.</p><p><b>The example</b>Minimize the average of <span class="m">f(θ, x<sub>i</sub>) = ½(θ − x<sub>i</sub>)²</span> over <span class="m">N = 1,000</span> data points <span class="m">x<sub>i</sub></span> (illustrative), from <span class="m">θ = 5</span>, stepsize <span class="m">0.05</span>, and a budget of 5,000 gradients of single terms: 5 full gradients.</p></div>
+    <svg class="plot" id="q-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="q-player" role="group" aria-label="Race controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="q-calc"><h3 id="q-calh">The issue</h3><p class="why" id="q-why">Computing the full gradient at each step may be too expensive! Each step costs 1,000 single-term gradients, so the budget buys 5 steps, and <span class="m">θ</span> is still 3.91 from the optimum.</p><ol id="q-rule"></ol><div class="tablewrap"><table class="board" id="q-board" aria-label="Race: each method's rule, iterate and loss"></table></div></div>
+    <div class="act"><button type="button" class="go" id="q-go">Sample one index per step<small>stochastic gradient descent (SGD)</small></button><button type="button" class="again" id="q-again" hidden>Full gradient only</button></div>
+  </section>
+
+  <section class="stage" id="stage-4" role="tabpanel" aria-labelledby="tab-4" data-tone="curv" hidden>
+    <p class="kicker">4 · Curvature</p>
+    <h2 tabindex="-1" id="n-h2"><span class="m">f(x) = x + 9/x</span>, minimizer <span class="m">x* = √9 = 3</span>, from <span class="m">x = 1</span>.</h2>
+    <div class="explain"><p><b>The idea</b>GD uses only first derivatives. The Hessian <span class="m">∇²f</span> describes the local curvature, which GD ignores. Slide 7's example, <span class="m">f(x) = x + a/x</span>, has minimizer <span class="m">x* = √a</span>.</p><p><b>The example</b><span class="m">f(x) = x + 9/x</span>, minimizer <span class="m">x* = 3</span>, from <span class="m">x = 1</span>: gradient descent at stepsize <span class="m">0.2</span>, as in slide 35's table.</p></div>
+    <svg class="plot" id="n-plot" viewBox="0 0 640 260" role="img"></svg>
+    <div class="player" id="n-player" role="group" aria-label="Race controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="n-calc"><h3 id="n-calh">The issue</h3><p class="why" id="n-why">Gradient descent creeps toward 3: after 9 iterations, <span class="m">x = 2.8923775469</span>, still short of <span class="m">x* = 3</span>.</p><ol id="n-rule"></ol><div class="tablewrap"><table class="board" id="n-board" aria-label="Race: each method's rule, iterate and loss"></table></div></div>
+    <div class="act"><button type="button" class="go" id="n-go">Newton's method<small>inverse Hessian as a preconditioner</small></button><button type="button" class="again" id="n-again" hidden>Gradient descent only</button></div>
+  </section>
+
+  <section class="stage" id="stage-5" role="tabpanel" aria-labelledby="tab-5" data-tone="mom" hidden>
+    <p class="kicker">5 · Momentum</p>
+    <h2 tabindex="-1" id="h-h2"><span class="m">f = ½(x² + 25y²)</span>, <span class="m">Q = 25</span>, from <span class="m">(10, 1.5)</span>.</h2>
+    <div class="explain"><p><b>The idea</b>With a large condition number <span class="m">Q = L/μ</span>, GD zig-zags across the valley (Unit 1), and the number of steps grows with <span class="m">Q</span>. Can the previous step help?</p><p><b>The example</b><span class="m">f = ½(x² + 25y²)</span>, so <span class="m">Q = 25</span>, from <span class="m">(10, 1.5)</span>; gradient descent at its best fixed stepsize <span class="m">2/(L + μ) = 1/13</span> (illustrative bowl).</p></div>
+    <svg class="plot" id="h-plot" viewBox="0 0 640 200" role="img"></svg>
+    <div class="player" id="h-player" role="group" aria-label="Race controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="h-calc"><h3 id="h-calh">The issue</h3><p class="why" id="h-why">Gradient descent zig-zags: after 30 steps, <span class="m">f = 0.641</span>, still 0.92 from the minimum.</p><ol id="h-rule"></ol><div class="tablewrap"><table class="board" id="h-board" aria-label="Race: each method's rule, iterate and loss"></table></div></div>
+    <div class="act"><button type="button" class="go" id="h-go">Add momentum<small>heavy ball and Nesterov</small></button><button type="button" class="again" id="h-again" hidden>Gradient descent only</button></div>
+  </section>
+
+  <section class="stage" id="stage-6" role="tabpanel" aria-labelledby="tab-6" data-tone="adapt" hidden>
+    <p class="kicker">6 · Adaptive</p>
+    <h2 tabindex="-1" id="a-h2"><span class="m">f = ½(x² + 100y²)</span>, from <span class="m">(10, 1)</span>.</h2>
+    <div class="explain"><p><b>The idea</b>GD uses one stepsize for every coordinate, and it must suit the steepest one. Coordinates with very different curvatures then move at very different speeds.</p><p><b>The example</b><span class="m">f = ½(x² + 100y²)</span>, from <span class="m">(10, 1)</span> (illustrative). The stepsize <span class="m">1/100</span> suits <span class="m">y</span>, the steep coordinate.</p></div>
+    <svg class="plot" id="a-plot" viewBox="0 0 640 200" role="img"></svg>
+    <div class="player" id="a-player" role="group" aria-label="Race controls"><button type="button" data-act="play">Pause</button><button type="button" data-act="step">Step</button><button type="button" data-act="replay">Replay</button><span class="pk" aria-hidden="true"></span></div>
+    <div class="calc" id="a-calc"><h3 id="a-calh">The issue</h3><p class="why" id="a-why">One stepsize, <span class="m">1/100</span>: <span class="m">y</span> is solved in one step, then <span class="m">x</span> moves 1% per step. After 50 steps, <span class="m">f = 18.30</span>.</p><ol id="a-rule"></ol><div class="tablewrap"><table class="board" id="a-board" aria-label="Race: each method's rule, iterate and loss"></table></div></div>
+    <div class="act"><button type="button" class="go" id="a-go">Adapt learning rate to coordinate</button><button type="button" class="again" id="a-again" hidden>One stepsize only</button></div>
+  </section>
+
+  <div class="pager"><button type="button" id="prev">←<span class="wide"> Previous</span></button><span class="pcount" id="pcount">1 of 7</span><button type="button" id="next"><span class="wide" id="next-label">Next: Gradients </span>→</button></div>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id)};
+  var NS="http://www.w3.org/2000/svg";
+  var REDUCED=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+  function txt(s,x,y,cls,parent,anchor){var t=el("text",{x:x,y:y,"text-anchor":anchor||"middle"},parent);if(cls)t.setAttribute("class",cls);t.textContent=s;return t}
+  function fmt(v,d){return (v<0?"−":"")+Math.abs(v).toFixed(d)}
+  function sup(e){return String(e).replace("-","⁻").replace(/[0-9]/g,function(d){return "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]})}
+  function sci(v){var a=Math.abs(v);if(a===0)return "0";if(a>=0.01&&a<1e4)return (v<0?"−":"")+a.toFixed(a>=100?0:a>=1?2:3);var e=Math.floor(Math.log10(a)),m=a/Math.pow(10,e);return (v<0?"−":"")+m.toFixed(1)+"×10"+sup(e)}
+  function commas(n){return n.toLocaleString("en-US")}
+  function verdict(){}  /* no end-of-run line (user, 2026-12-18) */
+  function clearVerdict(){}
+  var TEXT={"g": ["Finite differences cost <span class=\"m\">n + 1 = 1,001</span> evaluations of <span class=\"m\">f</span> per gradient. The cost grows with <span class=\"m\">n</span>, so the budget buys only 10 steps, and <span class=\"m\">f − f*</span> is still 0.411.", "Automatic differentiation: represent <span class=\"m\">f</span> in terms of a directed acyclic graph (DAG). Use the graph to simultaneously evaluate <span class=\"m\">f</span> and its gradient. Reverse mode (backpropagation): forward pass evaluates function, backward pass derivatives. Typically, gradient overhead is just a constant factor! The same budget now buys enough steps to bring <span class=\"m\">f − f*</span> below <span class=\"m\">10⁻¹⁰</span>."], "m": ["A gradient step ignores the constraint: <span class=\"m\">p<sub>1</sub> = −0.10</span> at step 2, and the iterates leave the simplex. The value <span class=\"m\">⟨c, p⟩ = −4.00</span> is not a value over probabilities.", "Mirror descent: at each step, minimize the linear approximation of <span class=\"m\">f</span>, plus a Bregman penalty (so we don't go too far). Simplex/KL geometry yields “exponentiated gradient” or “entropic mirror descent”: <span class=\"m\">x<sub>k+1</sub> = normalize(x<sub>k</sub> ∘ e<sup>−η∇f(x<sub>k</sub>)</sup>)</span>. Take home: iterates always feasible."], "q": ["Computing the full gradient at each step may be too expensive! Each step costs 1,000 single-term gradients, so the budget buys 5 steps, and <span class=\"m\">θ</span> is still 3.91 from the optimum.", "SGD: randomly sample an index of the sum, and update using only this gradient. Much cheaper, don't need to go through the whole dataset! For constant stepsize, cannot expect convergence: at the optimal point, the individual gradients may not vanish. We only converge to a neighborhood of the optimal point."], "n": ["Gradient descent creeps toward 3: after 9 iterations, <span class=\"m\">x = 2.8923775469</span>, still short of <span class=\"m\">x* = 3</span>.", "Newton's method: can use the inverse Hessian as a preconditioner! “Corrects” the gradient direction by taking into account local geometry. Newton has local quadratic convergence: number of correct digits approximately doubles at each iteration (for sufficiently close initial condition). Practical drawback: much more expensive, particularly for large-scale problems."], "h": ["Gradient descent zig-zags: after 30 steps, <span class=\"m\">f = 0.641</span>, still 0.92 from the minimum.", "Key idea: “momentum”, by taking into account previous steps. There are two versions. “Heavy ball” adds the term <span class=\"m\">β(x<sub>k</sub> − x<sub>k−1</sub>)</span>, i.e. the previous step times a constant smaller than one. “Nesterov” first moves by the previous step times that constant, <span class=\"m\">y<sub>k</sub> = x<sub>k</sub> + β(x<sub>k</sub> − x<sub>k−1</sub>)</span>, and then takes the gradient step from there, <span class=\"m\">x<sub>k+1</sub> = y<sub>k</sub> − α∇f(y<sub>k</sub>)</span>. Improved dependence on condition number <span class=\"m\">Q</span>, essentially replacing <span class=\"m\">Q</span> with <span class=\"m\">√Q</span>. Heavy ball is better for (near) quadratics, while Nesterov is better for smooth convex functions."], "a": ["One stepsize, <span class=\"m\">1/100</span>: <span class=\"m\">y</span> is solved in one step, then <span class=\"m\">x</span> moves 1% per step. After 50 steps, <span class=\"m\">f = 18.30</span>.", "Adaptive methods: use a different stepsize (learning rate) for each coordinate, rescaling coordinates based on gradient history.<ul class='why-list'><li>AdaGrad divides each coordinate's step by the square root of its cumulative squared gradients: <span class=\"m\">x<sub>k+1,i</sub> = x<sub>k,i</sub> − η g<sub>k,i</sub>/(√G<sub>k,i</sub> + ε)</span>. Limitation: the accumulated <span class=\"m\">G<sub>k,i</sub></span> keeps increasing, so the steps keep shrinking.</li><li>RMSProp improves on AdaGrad by averaging the squared gradients instead of adding them, so the steps no longer shrink forever.</li><li>Adam improves on RMSProp by also taking a moving average of the gradients themselves, with bias correction.</li></ul>"]};
+  /* box under each run: "The issue" before the button, "The solution" after it (text shows at once) */
+  function swapButtons(p,good){$(p+"-go").hidden=good;$(p+"-again").hidden=!good;if(TEXT[p]){$(p+"-calh").textContent=good?"The solution":"The issue";$(p+"-why").innerHTML=TEXT[p][good?1:0]}}
+  function dist(v){return Math.hypot(v[0],v[1])}
+
+  /* Player: frames 0..n; render(k); finish() once the last frame shows. label(k) gives the counter text.
+     prefers-reduced-motion: no timer; the finished race is drawn, and Step/Replay walk it by hand. */
+  var LOCK={};  /* boards are written once, from the final frame (user: a table of all values, no per-iterate updates) */
+  function Player(p){
+    var box=$(p+"-player"),bPlay=box.querySelector('[data-act="play"]'),bStep=box.querySelector('[data-act="step"]'),bRe=box.querySelector('[data-act="replay"]'),pk=box.querySelector(".pk");
+    var me={n:0,k:0,timer:null,render:null,finish:null,delay:null,label:null,played:false,ended:false};
+    function lab(){pk.textContent=me.label?me.label(me.k):"iteration "+me.k+" of "+me.n;bPlay.textContent=me.timer?"Pause":"Play";bPlay.setAttribute("aria-pressed",me.timer?"true":"false");bPlay.disabled=me.k>=me.n&&!me.timer;bStep.disabled=me.k>=me.n}
+    function stop(){if(me.timer){clearTimeout(me.timer);me.timer=null}lab()}
+    function go(k){me.k=k;me.render(k);if(k>=me.n&&!me.ended){me.ended=true;stop();me.finish()}lab()}
+    function tick(){if(me.k>=me.n){stop();return}go(me.k+1);if(me.k<me.n)me.timer=setTimeout(tick,me.delay(me.k));else stop()}
+    me.play=function(){if(REDUCED){go(me.n);return}if(me.timer||me.k>=me.n)return;me.played=true;me.timer=setTimeout(tick,me.delay(me.k));lab()};
+    me.pause=stop;
+    me.load=function(o){stop();me.n=o.n;me.render=o.render;me.finish=o.finish;me.delay=o.delay||function(){return 600};me.label=o.label||null;me.ended=false;LOCK[p]=false;try{o.render(o.n)}catch(e){}LOCK[p]=true;
+      if(REDUCED){go(me.n);return}go(0);if(o.auto)me.play()};
+    bPlay.addEventListener("click",function(){if(me.timer)stop();else me.play()});
+    bStep.addEventListener("click",function(){stop();if(me.k<me.n)go(me.k+1)});
+    bRe.addEventListener("click",function(){stop();me.ended=false;go(0);if(!REDUCED)me.play()});
+    return me;
+  }
+  /* scoreboard: one row per racer */
+  /* iterate table: one row per iterate; first column k (or a shared count), then for each method its input and f at the input */
+  /* legend in the plot's top-left corner: items = [[name, cls], ...] */
+  function legend(svg,items,x,y){y=y||8;var w=0;items.forEach(function(it){w=Math.max(w,it[0].length)});var bw=48+w*7.2;x=x===-1?640-bw-8:(x||8);
+    el("rect",{x:x,y:y,width:bw,height:10+items.length*18,rx:4,class:"leg"},svg);
+    items.forEach(function(it,i){var yy=y+14+i*18;var c=it[1]||"",hex=c.charAt(0)==="#";
+      el("line",hex?{x1:x+8,y1:yy,x2:x+34,y2:yy,stroke:c,"stroke-width":2.4,"stroke-dasharray":it[2]||"none"}:{x1:x+8,y1:yy,x2:x+34,y2:yy,class:"rp "+c,style:"stroke-width:2.4"},svg);
+      var t=txt(it[0],x+40,yy+4,"lbl"+(hex?"":" "+c),svg,"start");if(hex)t.setAttribute("fill",c)})}
+  function iters(p,first,groups,rows){
+    var t=$(p+"-iter");if(!t){var w=document.createElement("div");w.className="tablewrap";t=document.createElement("table");t.className="olog iter";t.id=p+"-iter";
+      t.setAttribute("aria-label","Every iterate of the run");w.appendChild(t);var b=$(p+"-board").closest(".tablewrap");b.parentNode.insertBefore(w,b.nextSibling)}
+    var h="<tr><th rowspan='2'>"+first+"</th>"+groups.map(function(g){return "<th colspan='"+g.cols.length+"' class='"+g.cls+"'>"+g.name+"</th>"}).join("")+"</tr><tr>";
+    groups.forEach(function(g){g.cols.forEach(function(c){h+="<th>"+c+"</th>"})});h+="</tr>";
+    rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});t.innerHTML=h}
+  function board(p,cols,rows){
+    var h="<tr>"+cols.map(function(c){return "<th"+(c.num?" class='num'":"")+">"+c.h+"</th>"}).join("")+"</tr>";
+    rows.forEach(function(r){h+="<tr><td class='who "+r.cls+"'><span class='sw "+r.cls+"'></span>"+r.name+"</td>"+r.cells.map(function(c,i){var col=cols[i+1];return "<td class='"+(col.num?"num":"rule")+"' data-l='"+col.h.replace(/<sub>k<\/sub>/g,"ₖ").replace(/<[^>]+>/g,"").replace(/'/g,"")+"'>"+c+"</td>"}).join("")+"</tr>"});
+    if(!LOCK[p])$(p+"-board").innerHTML=h;
+  }
+  function polyline(svg,pts,cls){if(!pts.length)return;var d="";pts.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:d,class:"rp "+cls},svg)}
+  function dots(svg,pts,cls,r){pts.forEach(function(q,i){el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:i===0?4.5:(r||2.6),class:"rd "+cls},svg)})}
+  function ring(svg,q,cls){if(q)el("circle",{cx:q[0].toFixed(1),cy:q[1].toFixed(1),r:7.5,class:"rc "+cls},svg)}
+
+  var players={ov:Player("ov"),g:Player("g"),m:Player("m"),q:Player("q"),n:Player("n"),h:Player("h"),a:Player("a")};
+  var order=["ov","g","m","q","n","h","a"],cur=0;
+
+  /* 1 · Gradients. Illustrative f(x) = 1/2 sum lambda_i x_i^2, n = 1000, lambda_i from 0.1 to 1, x0 = all ones, stepsize 1/L = 1.
+     One finite-difference gradient: n + 1 = 1,001 evaluations of f (slide 7). One reverse-mode gradient: a constant factor,
+     taken here as 3 evaluations (illustrative). Budget 10,010 evaluations = 10 finite-difference steps. */
+  var N1=1000,LAM=[];for(var i1=0;i1<N1;i1++)LAM.push(0.1+0.9*i1/(N1-1));
+  var LOSS1=[];(function(){var x=LAM.map(function(){return 1});for(var j=0;j<=200;j++){var s=0;for(var i=0;i<N1;i++)s+=0.5*LAM[i]*x[i]*x[i];LOSS1.push(s);for(var i2=0;i2<N1;i2++)x[i2]=x[i2]*(1-LAM[i2])}})();
+  var FLOOR1=1e-10,BUD1=10010,FD=1001,AD=3;
+  function loss1(j){return j<LOSS1.length?LOSS1[j]:0}
+  var AD_FLOOR=0;while(loss1(AD_FLOOR)>=FLOOR1)AD_FLOOR++;
+  function gradDraw(good,auto){
+    swapButtons("g",good);clearVerdict("g");
+    (function(){var G=[{name:"finite differences",cls:"r-gd",cols:["steps","x<sub>k,1</sub>","f(x<sub>k</sub>)"]}];if(good)G.push({name:"automatic differentiation",cls:"r-new",cols:["steps","x<sub>k,1</sub>","f(x<sub>k</sub>)"]});
+      var R=[];for(var j=0;j<=10;j++){var e=j*FD,r=[commas(e),j,Math.pow(0.9,j).toFixed(4),sci(loss1(j))];if(good){var a=Math.floor(e/AD);r.push(commas(a),Math.pow(0.9,a)<1e-4?sci(Math.pow(0.9,a)):Math.pow(0.9,a).toFixed(4),loss1(a)<FLOOR1?"&lt; 10⁻¹⁰":sci(loss1(a)))}R.push(r)}
+      iters("g","evaluations of f",G,R)})();
+    var n=40,cost=function(k){return Math.round(BUD1*k/n)};
+    $("g-plot").setAttribute("aria-label","f minus f-star on a log scale against evaluations of f, up to 10,010: finite differences take 10 steps and reach "+sci(loss1(10))+(good?"; automatic differentiation drops below 10 to the minus 10 after "+commas(AD*AD_FLOOR)+" evaluations":""));
+    players.g.load({n:n,auto:auto,label:function(k){return "evaluations of f: "+commas(cost(k))},delay:function(){return 260},
+      render:function(k){
+        var C=cost(k),svg=$("g-plot");svg.replaceChildren();
+        var W=640,H=260,pl=48,pr=14,pt=14,pb=34,Y0=3,Y1=-10;
+        var sx=function(c){return pl+c/BUD1*(W-pl-pr)},sy=function(v){var l=Math.log10(Math.max(v,FLOOR1));return pt+(Y0-l)/(Y0-Y1)*(H-pt-pb)};
+        [3,0,-3,-6,-10].forEach(function(e){el("line",{x1:pl,y1:sy(Math.pow(10,e)),x2:W-pr,y2:sy(Math.pow(10,e)),class:"grid"},svg);txt("10"+sup(e),pl-6,sy(Math.pow(10,e))+4,"",svg,"end")});
+        [0,2000,4000,6000,8000].forEach(function(c){txt(commas(c),sx(c),H-18,"",svg)});txt("10,010",sx(BUD1),H-18,"",svg,"end");
+        txt("evaluations of f",W-pr,H-4,"",svg,"end");txt("f − f* (log scale)",W-pr,pt+10,"",svg,"end");
+        var jf=Math.floor(C/FD),P=[];for(var j=0;j<=jf;j++){if(j)P.push([sx(j*FD),sy(loss1(j-1))]);P.push([sx(j*FD),sy(loss1(j))])}
+        P.push([sx(C),sy(loss1(jf))]);polyline(svg,P,"r-gd");dots(svg,P.filter(function(q,i){return i%2===0&&i<P.length-1}),"r-gd",3);
+        if(good){var ja=Math.floor(C/AD),Q=[];for(var j2=0;j2<=Math.min(ja,AD_FLOOR);j2++)Q.push([sx(j2*AD),sy(loss1(j2))]);Q.push([sx(C),sy(loss1(ja))]);polyline(svg,Q,"r-new");
+          txt("automatic differentiation",sx(1800),sy(1e-9)-8,"lbl note r-new",svg,"start")}
+        txt("finite differences",sx(5005),sy(10)-10,"lbl note r-gd",svg,"middle");
+        var rows=[{cls:"r-gd",name:"finite differences",cells:["n + 1 = 1,001 evaluations",commas(jf),sci(loss1(jf))]}];
+        if(good){var ja2=Math.floor(C/AD);rows.push({cls:"r-new",name:"reverse mode",cells:["forward + backward pass, 3 evaluations",commas(ja2),loss1(ja2)<FLOOR1?"&lt; 10⁻¹⁰":sci(loss1(ja2))]})}
+        board("g",[{h:"gradient by"},{h:"cost of one gradient"},{h:"steps",num:1},{h:"f − f*",num:1}],rows);
+      },
+      finish:function(){
+        if(good){verdict("g-verdict","fixed","Automatic differentiation, n = 1,000: the gradient costs a constant factor, not n + 1. f − f* is below 10⁻¹⁰ after "+AD_FLOOR+" steps, "+commas(AD*AD_FLOOR)+" evaluations.")}
+        else verdict("g-verdict","problem","Finite differences, n = 1,000: 1,001 evaluations of f for one gradient. The budget buys 10 steps: f − f* = "+sci(loss1(10))+".");
+      }});
+  }
+  $("g-go").addEventListener("click",function(){gradDraw(true,true)});$("g-again").addEventListener("click",function(){gradDraw(false,true);$("g-go").focus()});
+
+  /* 2 · Geometry: <c, p> on the simplex, c = (1, 0, -1), eta = 0.2, from (0.3, 0.4, 0.3). GD: p - eta c. MD: normalize(p o e^{-eta c}). 10 steps. */
+  var C2=[1,0,-1],E2=0.2,N2=10;
+  function geoRun(md){var p=[0.3,0.4,0.3],P=[p.slice()];for(var k=0;k<N2;k++){
+      if(md){var w=p.map(function(v,i){return v*Math.exp(-E2*C2[i])}),s=w[0]+w[1]+w[2];p=w.map(function(v){return v/s})}
+      else p=p.map(function(v,i){return v-E2*C2[i]});P.push(p.slice())}return P}
+  var GD2=geoRun(false),MD2=geoRun(true);
+  var TA=[200,270],TB=[440,270],TT=[320,62];
+  function bary(p){return [p[0]*TA[0]+p[1]*TB[0]+p[2]*TT[0],p[0]*TA[1]+p[1]*TB[1]+p[2]*TT[1]]}
+  function cp(p){return p[0]-p[2]}
+  function pv(p){return "("+p.map(function(v){return fmt(Math.abs(v)<0.005?0:v,2)}).join(", ")+")"}
+  function feas(p){return p.every(function(v){return v>=-1e-12})}
+  function geoDraw(good,auto){
+    swapButtons("m",good);clearVerdict("m");
+    (function(){var G=[{name:"gradient descent",cls:"r-gd",cols:["p<sub>k</sub>","f(p<sub>k</sub>) = ⟨c, p<sub>k</sub>⟩"]}];if(good)G.push({name:"entropic mirror descent",cls:"r-new",cols:["p<sub>k</sub>","f(p<sub>k</sub>) = ⟨c, p<sub>k</sub>⟩"]});
+      var R=[];for(var k=0;k<=N2;k++){var r=[k,feas(GD2[k])?pv(GD2[k]):"<span class='r-gd'>"+pv(GD2[k])+"</span>",fmt(cp(GD2[k]),2)];if(good)r.push(pv(MD2[k]),fmt(cp(MD2[k]),2));R.push(r)}
+      iters("m","k",G,R)})();
+    $("m-plot").setAttribute("aria-label","Triangle of probability vectors; gradient descent leaves the triangle through the edge p1 = 0 at step 2"+(good?"; entropic mirror descent stays inside and moves toward the corner (0, 0, 1)":""));
+    players.m.load({n:N2,auto:auto,delay:function(){return 650},
+      render:function(k){
+        var svg=$("m-plot");svg.replaceChildren();
+        el("path",{d:"M"+TA.join(" ")+"L"+TB.join(" ")+"L"+TT.join(" ")+"Z",class:"tri"},svg);
+        txt("(1, 0, 0)",TA[0]-6,TA[1]+18,"",svg,"middle");txt("(0, 1, 0)",TB[0]+6,TB[1]+18,"",svg,"middle");txt("(0, 0, 1): ⟨c, p⟩ = −1",TT[0]+10,TT[1]-8,"",svg,"start");
+        el("circle",{cx:TT[0],cy:TT[1],r:4,class:"star"},svg);
+        var G=GD2.slice(0,k+1).map(bary);polyline(svg,G,"r-gd");dots(svg,G,"r-gd");ring(svg,k?G[k]:null,"r-gd");
+        if(k>=2)txt("gradient descent: p₁ < 0 from step 2,",20,28,"lbl note r-gd",svg,"start"),txt("outside the simplex",20,44,"lbl note r-gd",svg,"start");
+        if(good){var M=MD2.slice(0,k+1).map(bary);polyline(svg,M,"r-new");dots(svg,M,"r-new");ring(svg,k?M[k]:null,"r-new")}
+        legend(svg,good?[["gradient descent","r-gd"],["entropic mirror descent","r-new"]]:[["gradient descent","r-gd"]],8,110);
+        var rows=[{cls:"r-gd",name:"gradient descent",cells:["p ← p − ηc, η = 0.2",pv(GD2[k]),fmt(cp(GD2[k]),2),feas(GD2[k])?"yes":"<span class='r-gd'>no</span>"]}];
+        if(good)rows.push({cls:"r-new",name:"entropic mirror descent",cells:["p ← normalize(p ∘ e<sup>−ηc</sup>), η = 0.2",pv(MD2[k]),fmt(cp(MD2[k]),2),"yes"]});
+        board("m",[{h:"method"},{h:"stepsize rule"},{h:"p<sub>k</sub>",num:1},{h:"⟨c, p⟩",num:1},{h:"in simplex",num:1}],rows);
+      },
+      finish:function(){
+        if(good){verdict("m-verdict","fixed","Entropic mirror descent, stepsize 0.2: entries stay positive and sum to 1. After 10 steps ⟨c, p⟩ = "+fmt(cp(MD2[N2]),2)+"; the minimum over the simplex is −1.")}
+        else verdict("m-verdict","problem","Gradient descent, stepsize 0.2: p₁ = −0.10 at step 2. The iterates leave the simplex; ⟨c, p⟩ = "+fmt(cp(GD2[N2]),2)+" is not a value over probabilities.");
+      }});
+  }
+  $("m-go").addEventListener("click",function(){geoDraw(true,true)});$("m-again").addEventListener("click",function(){geoDraw(false,true);$("m-go").focus()});
+
+  /* 3 · Samples: f(theta) = (1/N) sum 1/2 (theta - z_i)^2, N = 1000, z_i = 3(2u - 1) from a fixed LCG (seed 7); theta* = mean.
+         Full gradient: 1000 single-term gradients per step. SGD: index from LCG (seed 11). Same stepsize 0.05. */
+  function lcg(s){return function(){s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296}}
+  var N3=1000,Z3=[],r3=lcg(7);for(var i3=0;i3<N3;i3++)Z3.push(3*(2*r3()-1));
+  var MEAN3=Z3.reduce(function(a,b){return a+b},0)/N3;
+  var GD3=[5];(function(){var t=5;for(var k=1;k<=5;k++){t=t-0.05*(t-MEAN3);GD3.push(t)}})();
+  var SGD3=[5];(function(){var t=5,ri=lcg(11);for(var k=1;k<=5000;k++){var j=Math.floor(ri()*N3);t=t-0.05*(t-Z3[j]);SGD3.push(t)}})();
+  var SGD3_FIRST=0,SGD3_TAIL=0;SGD3.forEach(function(t,k){var e=Math.abs(t-MEAN3);if(!SGD3_FIRST&&e<0.5)SGD3_FIRST=k;if(k>1000)SGD3_TAIL=Math.max(SGD3_TAIL,e)});
+  function fq(t){return 0.5*(t-MEAN3)*(t-MEAN3)}
+  var FSTAR3=Z3.reduce(function(a,z){return a+0.5*(z-MEAN3)*(z-MEAN3)},0)/N3;
+  function sampDraw(good,auto){
+    swapButtons("q",good);clearVerdict("q");
+    (function(){var G=[{name:"full gradient",cls:"r-gd",cols:["steps","θ<sub>k</sub>","f(θ<sub>k</sub>)"]}];if(good)G.push({name:"SGD",cls:"r-new",cols:["steps","θ<sub>k</sub>","f(θ<sub>k</sub>)"]});
+      var R=[];[0,100,200,500,1000,2000,3000,4000,5000].forEach(function(e){var j=Math.floor(e/N3),r=[commas(e),j,fmt(GD3[j],3),(FSTAR3+fq(GD3[j])).toFixed(3)];if(good)r.push(commas(e),fmt(SGD3[e],3),(FSTAR3+fq(SGD3[e])).toFixed(3));R.push(r)});
+      iters("q","single-term gradients",G,R)})();
+    $("q-plot").setAttribute("aria-label",good?"Distance to the optimum against gradient evaluations: full gradient falls slowly from 5 to 3.9; SGD drops below 0.5 within "+SGD3_FIRST+" evaluations and then jitters near the optimum":"Distance to the optimum against gradient evaluations: full gradient takes 5 steps and falls from 5 to 3.9");
+    var n=50,cost=function(k){return 100*k};
+    players.q.load({n:n,auto:auto,label:function(k){return "single-term gradients: "+commas(cost(k))},delay:function(){return 200},
+      render:function(k){
+        var C=cost(k),svg=$("q-plot");svg.replaceChildren();
+        var W=640,H=260,pl=40,pr=14,pt=14,pb=34,XM=5000,YM=5.5;
+        var sx=function(c){return pl+c/XM*(W-pl-pr)},sy=function(e){return pt+(YM-e)/YM*(H-pt-pb)};
+        [0,1,2,3,4,5].forEach(function(e){el("line",{x1:pl,y1:sy(e),x2:W-pr,y2:sy(e),class:"grid"},svg);txt(String(e),pl-8,sy(e)+4,"",svg,"end")});
+        [0,1000,2000,3000,4000,5000].forEach(function(c){txt(commas(c),sx(c),H-18,"",svg)});
+        txt("gradients of single terms",W-pr,H-4,"",svg,"end");txt("distance to the optimum",W-pr,pt+10,"",svg,"end");
+        var jg=Math.min(5,Math.floor(C/N3)),P=[];for(var j=0;j<=jg;j++)P.push([sx(j*N3),sy(Math.abs(GD3[j]-MEAN3))]);
+        polyline(svg,P,"r-gd");dots(svg,P,"r-gd",4);txt("full gradient",sx(2500),sy(5.05),"lbl note r-gd",svg);
+        if(good){var Q=[];for(var c=0;c<=C;c+=5)Q.push([sx(c),sy(Math.abs(SGD3[c]-MEAN3))]);var d="";Q.forEach(function(q,i){d+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)});el("path",{d:d,class:"rp r-new",style:"stroke-width:1"},svg);
+          if(C>=1500)txt("SGD",sx(2500),sy(1.5),"lbl note r-new",svg)}
+        var rows=[{cls:"r-gd",name:"full gradient",cells:["θ ← θ − η∇f(θ), η = 0.05; 1,000 data points",commas(jg),fmt(GD3[jg],3),sci(fq(GD3[jg]))]}];
+        if(good)rows.push({cls:"r-new",name:"SGD",cells:["θ ← θ − η∇f(θ, x<sub>i</sub>), η = 0.05; 1 data point",commas(C),fmt(SGD3[C],3),sci(fq(SGD3[C]))]});
+        board("q",[{h:"method"},{h:"stepsize rule"},{h:"steps",num:1},{h:"θ",num:1},{h:"f − f*",num:1}],rows);
+      },
+      finish:function(){
+        if(good){verdict("q-verdict","fixed","SGD, stepsize 0.05: one term per step. Within 0.5 of the optimum after "+SGD3_FIRST+" steps. Constant stepsize: it then stays in a neighborhood of the optimum, up to "+SGD3_TAIL.toFixed(2)+" away.")}
+        else verdict("q-verdict","problem","Full gradient, stepsize 0.05: each step costs 1,000. After 5 steps, the distance to the optimum is "+Math.abs(GD3[5]-MEAN3).toFixed(2)+".");
+      }});
+  }
+  $("q-go").addEventListener("click",function(){sampDraw(true,true)});$("q-again").addEventListener("click",function(){sampDraw(false,true);$("q-go").focus()});
+
+  /* 4 · Curvature: slide 7's f(x) = x + a/x with a = 9, minimizer sqrt(a) = 3, f* = 6. GD stepsize 0.2 and full-step Newton
+         from x = 1 give slide 35's table exactly (computed here, and compared with the slide's digits below). */
+  var f4=function(x){return x+9/x},d4=function(x){return 1-9/(x*x)},h4=function(x){return 18/(x*x*x)};
+  var GD4=[1],NT4=[1];(function(){var g=1,t=1;for(var k=1;k<=9;k++){g=g-0.2*d4(g);t=t-d4(t)/h4(t);GD4.push(g);NT4.push(t)}})();
+  var SLIDE35_GD=["1.0000000000","2.6000000000","2.6662721893","2.7194720950","2.7628624093","2.7986679416","2.8284783841","2.8534702290","2.8745381941","2.8923775469"];
+  var SLIDE35_NT=["1.0000000000","1.4444444444","1.9992379210","2.5549202962","2.9058502777","2.9956142793","2.9999903874","3.0000000000","3.0000000000","3.0000000000"];
+  function digits(x){var e=Math.abs(x-3);return e<5e-11?10:Math.max(0,Math.floor(-Math.log10(e)))}
+  /* our iterates reproduce slide 35's table to every printed digit; checked once at load */
+  (function(){for(var k=0;k<=9;k++)if(GD4[k].toFixed(10)!==SLIDE35_GD[k]||NT4[k].toFixed(10)!==SLIDE35_NT[k])console.error("slide 35 mismatch at k = "+k)})();
+  function curvDraw(good,auto){
+    swapButtons("n",good);clearVerdict("n");
+    (function(){var G=[{name:"gradient descent",cls:"r-gd",cols:["x<sub>k</sub>","f(x<sub>k</sub>)"]}];if(good)G.push({name:"Newton's method",cls:"r-new",cols:["x<sub>k</sub>","f(x<sub>k</sub>)"]});
+      var R=[];for(var k=0;k<=9;k++){var r=[k,GD4[k].toFixed(10),f4(GD4[k]).toFixed(10)];if(good)r.push(NT4[k].toFixed(10),f4(NT4[k]).toFixed(10));R.push(r)}
+      iters("n","k",G,R)})();
+    $("n-plot").setAttribute("aria-label","Curve x plus 9 over x with minimum at 3; gradient descent from 1 jumps to 2.6 and creeps toward 3"+(good?"; Newton reaches 3.0000000000 at iteration 7":""));
+    players.n.load({n:9,auto:auto,delay:function(){return 800},
+      render:function(k){
+        var svg=$("n-plot");svg.replaceChildren();
+        var W=640,H=260,pl=36,pr=14,pt=14,pb=26,X=[0.7,4.3],Y=[5.4,11.2];
+        var sx=function(x){return pl+(x-X[0])/(X[1]-X[0])*(W-pl-pr)},sy=function(y){return pt+(Y[1]-y)/(Y[1]-Y[0])*(H-pt-pb)};
+        for(var t=1;t<=4;t++)txt(String(t),sx(t),H-8,"",svg);
+        var d="";for(var i=0;i<=300;i++){var x=X[0]+(X[1]-X[0])*i/300,y=Math.min(Y[1]+1,f4(x));d+=(i?"L":"M")+sx(x).toFixed(1)+" "+sy(y).toFixed(1)}
+        el("path",{d:d,class:"fn"},svg);el("line",{x1:sx(3),y1:sy(6)+6,x2:sx(3),y2:H-pb+2,class:"grid",style:"stroke:#b9c2c0;stroke-dasharray:3 3"},svg);txt("x* = 3",sx(3)+6,sy(6)+24,"",svg,"start");
+        var G=GD4.slice(0,k+1).map(function(x){return [sx(x),sy(f4(x))+0]});polyline(svg,G,"r-gd");dots(svg,G,"r-gd",3.4);ring(svg,k?G[k]:null,"r-gd");
+        if(good){var M=NT4.slice(0,k+1).map(function(x){return [sx(x),sy(f4(x))]});polyline(svg,M,"r-new");dots(svg,M,"r-new",3.4);ring(svg,k?M[k]:null,"r-new")}
+        legend(svg,good?[["gradient descent","r-gd"],["Newton's method","r-new"]]:[["gradient descent","r-gd"]],-1,8);
+        var rows=[{cls:"r-gd",name:"gradient descent",cells:["x ← x − ηf′(x), η = 0.2",GD4[k].toFixed(10),sci(f4(GD4[k])-6),String(digits(GD4[k]))]}];
+        if(good)rows.push({cls:"r-new",name:"Newton's method",cells:["x ← x − f″(x)⁻¹f′(x), η = 1",NT4[k].toFixed(10),f4(NT4[k])-6<1e-15?"0":sci(f4(NT4[k])-6),String(digits(NT4[k]))]});
+        board("n",[{h:"method"},{h:"stepsize rule"},{h:"x<sub>k</sub>",num:1},{h:"f − f*",num:1},{h:"correct digits",num:1}],rows);
+      },
+      finish:function(){
+        if(good){verdict("n-verdict","fixed","Newton's method: x = 3.0000000000 at iteration 7. Correct digits 1, 2, 5, 10 at iterations 4 to 7.")}
+        else verdict("n-verdict","problem","Gradient descent: x = 2.8923775469 after 9 iterations.");
+      }});
+  }
+  $("n-go").addEventListener("click",function(){curvDraw(true,true)});$("n-again").addEventListener("click",function(){curvDraw(false,true);$("n-go").focus()});
+
+  /* contour of f = 1/2(x^2 + kap y^2) in a 640 x 300 box, scales sx, sy pixels per unit */
+  function bowl(svg,kap,sxs,sys){var W=640,H=200,cx=W/2,cy=H/2;
+    for(var c=1;c<=6;c++){var r=c*1.75;if(r*sys/Math.sqrt(kap)>H/2-4)continue;el("ellipse",{cx:cx,cy:cy,rx:r*sxs,ry:r*sys/Math.sqrt(kap),class:"ring"},svg)}
+    el("circle",{cx:cx,cy:cy,r:3.5,class:"star"},svg);
+    return function(q){return [cx+q[0]*sxs,cy-q[1]*sys]}}
+  function fq2(q,kap){return 0.5*(q[0]*q[0]+kap*q[1]*q[1])}
+  function z2(v){return Math.abs(v)<0.005?0:v}
+  function pt2(q){return "("+fmt(z2(q[0]),2)+", "+fmt(z2(q[1]),2)+")"}
+
+  /* 5 · Momentum: f = 1/2(x^2 + 25 y^2), mu = 1, L = 25, Q = 25. GD at 2/(L + mu) = 1/13. Heavy ball alpha = 4/(sqrt L + sqrt mu)^2 = 1/9,
+         beta = ((sqrt Q - 1)/(sqrt Q + 1))^2 = 4/9. Nesterov alpha = 1/L = 1/25, beta = (sqrt Q - 1)/(sqrt Q + 1) = 2/3. 30 steps each. */
+  var K5=25,X5=[10,1.5],N5=30;
+  var GD5=(function(){var x=X5.slice(),P=[x.slice()],e=1/13;for(var k=0;k<N5;k++){x=[x[0]-e*x[0],x[1]-e*K5*x[1]];P.push(x.slice())}return P})();
+  var HB5=(function(){var a=1/9,b=4/9,x=X5.slice(),xp=x.slice(),P=[x.slice()];for(var k=0;k<N5;k++){var n=[x[0]-a*x[0]+b*(x[0]-xp[0]),x[1]-a*K5*x[1]+b*(x[1]-xp[1])];xp=x;x=n;P.push(x.slice())}return P})();
+  var NE5=(function(){var a=1/25,b=2/3,x=X5.slice(),xp=x.slice(),P=[x.slice()];for(var k=0;k<N5;k++){var y=[(1+b)*x[0]-b*xp[0],(1+b)*x[1]-b*xp[1]];var n=[y[0]-a*y[0],y[1]-a*K5*y[1]];xp=x;x=n;P.push(x.slice())}return P})();
+  function momDraw(good,auto){
+    swapButtons("h",good);clearVerdict("h");
+    (function(){var c=["x<sub>k</sub>","f(x<sub>k</sub>)"],G=[{name:"gradient descent",cls:"r-gd",cols:c}];if(good)G.push({name:"heavy ball",cls:"r-new",cols:c},{name:"Nesterov",cls:"r-alt",cols:c});
+      var R=[];[0,1,2,3,4,5,10,15,20,25,30].forEach(function(k){var r=[k,pt2(GD5[k]),sci(fq2(GD5[k],K5))];if(good)r.push(pt2(HB5[k]),sci(fq2(HB5[k],K5)),pt2(NE5[k]),sci(fq2(NE5[k],K5)));R.push(r)});
+      iters("h","k",G,R)})();
+    $("h-plot").setAttribute("aria-label","Elongated bowl; gradient descent zig-zags for 30 steps"+(good?"; heavy ball and Nesterov overshoot at first, then reach the minimum":""));
+    players.h.load({n:N5,auto:auto,delay:function(k){return k<8?520:220},
+      render:function(k){
+        var svg=$("h-plot");svg.replaceChildren();var map=bowl(svg,K5,29,29);
+        var G=GD5.slice(0,k+1).map(map);polyline(svg,G,"r-gd");dots(svg,G,"r-gd");ring(svg,k?G[k]:null,"r-gd");
+        if(good){var Hh=HB5.slice(0,k+1).map(map),Nn=NE5.slice(0,k+1).map(map);polyline(svg,Nn,"r-alt");dots(svg,Nn,"r-alt");polyline(svg,Hh,"r-new");dots(svg,Hh,"r-new");ring(svg,k?Hh[k]:null,"r-new");ring(svg,k?Nn[k]:null,"r-alt")}
+        legend(svg,good?[["gradient descent","r-gd"],["heavy ball","r-new"],["Nesterov","r-alt"]]:[["gradient descent","r-gd"]]);
+        var rows=[{cls:"r-gd",name:"gradient descent",cells:["α = 2/(L + μ) = 1/13",pt2(GD5[k]),sci(fq2(GD5[k],K5))]}];
+        if(good){rows.push({cls:"r-new",name:"heavy ball",cells:["α = 4/(√L + √μ)² = 1/9, β = ((√Q − 1)/(√Q + 1))² = 4/9",pt2(HB5[k]),sci(fq2(HB5[k],K5))]});
+          rows.push({cls:"r-alt",name:"Nesterov",cells:["α = 1/L = 1/25, β = (√Q − 1)/(√Q + 1) = 2/3",pt2(NE5[k]),sci(fq2(NE5[k],K5))]})}
+        board("h",[{h:"method"},{h:"stepsize rule"},{h:"x<sub>k</sub>",num:1},{h:"f(x<sub>k</sub>)",num:1}],rows);
+      },
+      finish:function(){
+        if(good){verdict("h-verdict","fixed","After 30 steps, f = "+sci(fq2(HB5[N5],K5))+" for heavy ball and "+sci(fq2(NE5[N5],K5))+" for Nesterov, against "+sci(fq2(GD5[N5],K5))+" for gradient descent. Heavy ball overshoots at first: f rises from "+fq2(HB5[0],K5).toFixed(1)+" to "+Math.max.apply(null,HB5.slice(0,6).map(function(q){return fq2(q,K5)})).toFixed(1)+" by step 2.")}
+        else verdict("h-verdict","problem","Gradient descent, stepsize 1/13: after 30 steps, f = "+sci(fq2(GD5[N5],K5))+", "+dist(GD5[N5]).toFixed(2)+" from the minimum.");
+      }});
+  }
+  $("h-go").addEventListener("click",function(){momDraw(true,true)});$("h-again").addEventListener("click",function(){momDraw(false,true);$("h-go").focus()});
+
+  /* 6 · Adaptive: f = 1/2(x^2 + 100 y^2). GD at 1/L = 1/100. AdaGrad (slide 42) stepsize 2, eps = 1e-8.
+         Adam (slide 44) stepsize 1, beta1 = 0.9, beta2 = 0.999, eps = 1e-8. 50 steps each. Plot: vertical scale x2.5. */
+  var K6=100,X6=[10,1],N6=50;
+  var GD6=(function(){var x=X6.slice(),P=[x.slice()];for(var k=0;k<N6;k++){x=[x[0]-x[0]/100,x[1]-x[1]*K6/100];P.push(x.slice())}return P})();
+  var AG6=(function(){var x=X6.slice(),S=[0,0],P=[x.slice()];for(var k=0;k<N6;k++){var g=[x[0],K6*x[1]];S=[S[0]+g[0]*g[0],S[1]+g[1]*g[1]];x=[x[0]-2*g[0]/(Math.sqrt(S[0])+1e-8),x[1]-2*g[1]/(Math.sqrt(S[1])+1e-8)];P.push(x.slice())}return P})();
+  var RP6=(function(){var x=X6.slice(),v=[0,0],P=[x.slice()];for(var k=0;k<N6;k++){var g=[x[0],K6*x[1]];v=[0.9*v[0]+0.1*g[0]*g[0],0.9*v[1]+0.1*g[1]*g[1]];x=[x[0]-0.3*g[0]/(Math.sqrt(v[0])+1e-8),x[1]-0.3*g[1]/(Math.sqrt(v[1])+1e-8)];P.push(x.slice())}return P})();
+  var AD6=(function(){var x=X6.slice(),m=[0,0],v=[0,0],P=[x.slice()];for(var t=1;t<=N6;t++){var g=[x[0],K6*x[1]];
+      m=[0.9*m[0]+0.1*g[0],0.9*m[1]+0.1*g[1]];v=[0.999*v[0]+0.001*g[0]*g[0],0.999*v[1]+0.001*g[1]*g[1]];
+      var c1=1-Math.pow(0.9,t),c2=1-Math.pow(0.999,t);x=[x[0]-m[0]/c1/(Math.sqrt(v[0]/c2)+1e-8),x[1]-m[1]/c1/(Math.sqrt(v[1]/c2)+1e-8)];P.push(x.slice())}return P})();
+  function adaDraw(good,auto){
+    swapButtons("a",good);clearVerdict("a");
+    (function(){var c=["x<sub>k</sub>","f(x<sub>k</sub>)"],G=[{name:"gradient descent",cls:"r-gd",cols:c}];if(good)G.push({name:"AdaGrad",cls:"r-new",cols:c},{name:"RMSProp",cls:"r-rms",cols:c},{name:"Adam",cls:"r-alt",cols:c});
+      var R=[];[0,1,2,3,4,5,10,20,30,40,50].forEach(function(k){var r=[k,pt2(GD6[k]),sci(fq2(GD6[k],K6))];if(good)r.push(pt2(AG6[k]),sci(fq2(AG6[k],K6)),pt2(RP6[k]),sci(fq2(RP6[k],K6)),pt2(AD6[k]),sci(fq2(AD6[k],K6)));R.push(r)});
+      iters("a","k",G,R)})();
+    $("a-plot").setAttribute("aria-label","Very elongated bowl; gradient descent drops to the long axis in one step, then crawls along it"+(good?"; AdaGrad moves along both coordinates and reaches the minimum; RMSProp gets close; Adam overshoots, then settles":""));
+    players.a.load({n:N6,auto:auto,delay:function(k){return k<8?480:160},
+      render:function(k){
+        var svg=$("a-plot");svg.replaceChildren();var map=bowl(svg,K6,29,72);txt("vertical scale × 2.5",10,192,"",svg,"start");
+        var G=GD6.slice(0,k+1).map(map);polyline(svg,G,"r-gd");dots(svg,G,"r-gd");ring(svg,k?G[k]:null,"r-gd");
+        if(good){var A=AG6.slice(0,k+1).map(map),D=AD6.slice(0,k+1).map(map),Rr=RP6.slice(0,k+1).map(map);polyline(svg,D,"r-alt");dots(svg,D,"r-alt");polyline(svg,Rr,"r-rms");dots(svg,Rr,"r-rms");polyline(svg,A,"r-new");dots(svg,A,"r-new");ring(svg,k?A[k]:null,"r-new");ring(svg,k?Rr[k]:null,"r-rms");ring(svg,k?D[k]:null,"r-alt")}
+        legend(svg,good?[["gradient descent","r-gd"],["AdaGrad","r-new"],["RMSProp","r-rms"],["Adam","r-alt"]]:[["gradient descent","r-gd"]]);
+        var rows=[{cls:"r-gd",name:"gradient descent",cells:["η = 1/L = 1/100, same for x and y",pt2(GD6[k]),sci(fq2(GD6[k],K6))]}];
+        if(good){rows.push({cls:"r-new",name:"AdaGrad",cells:["η = 2, divided per coordinate by √G<sub>k,i</sub>",pt2(AG6[k]),sci(fq2(AG6[k],K6))]});
+          rows.push({cls:"r-rms",name:"RMSProp",cells:["η = 0.3, average of squared gradients, β = 0.9",pt2(RP6[k]),sci(fq2(RP6[k],K6))]});
+          rows.push({cls:"r-alt",name:"Adam",cells:["η = 1, β₁ = 0.9, β₂ = 0.999, bias correction",pt2(AD6[k]),sci(fq2(AD6[k],K6))]})}
+        board("a",[{h:"method"},{h:"stepsize rule"},{h:"x<sub>k</sub>",num:1},{h:"f(x<sub>k</sub>)",num:1}],rows);
+      },
+      finish:function(){
+        if(good){verdict("a-verdict","fixed","A stepsize for each coordinate. After 50 steps, f = "+sci(fq2(AG6[N6],K6))+" for AdaGrad and "+sci(fq2(AD6[N6],K6))+" for Adam, against "+sci(fq2(GD6[N6],K6))+" for one stepsize.")}
+        else verdict("a-verdict","problem","One stepsize, 1/100: y is solved in one step, then x moves 1% per step. After 50 steps, f = "+sci(fq2(GD6[N6],K6))+".");
+      }});
+  }
+  $("a-go").addEventListener("click",function(){adaDraw(true,true)});$("a-again").addEventListener("click",function(){adaDraw(false,true);$("a-go").focus()});
+
+
+  /* 0 · Overview: the unit's main method on a simple example; chart grows with the run, table shows every step */
+  function overviewData(){var x=10,y=1.5,a=1/13,F=[],rows=[];
+    for(var k=0;k<=12;k++){var f=0.5*(x*x+25*y*y);F.push(f);rows.push([k,fmt(x,3),fmt(y,3),fmt(f,3)]);x=x-a*x;y=y-a*25*y}
+    return {n:12,xlab:"step",y:[0,80],yt:[0,20,40,60,80],ylab:"f(xₖ)",series:[{name:"f =",color:"#7d2a33",vals:F,fmt:function(v){return v.toFixed(2)}}],
+      head:["k","x<sub>k</sub>","y<sub>k</sub>","f(x<sub>k</sub>, y<sub>k</sub>)"],rows:rows,
+      aria:"f along the gradient descent run, falling from 78.1 to "+F[12].toFixed(2)+" in 12 steps"}}
+  function overviewRun(){
+    var c=overviewData(),h="<tr>"+c.head.map(function(x){return "<th>"+x+"</th>"}).join("")+"</tr>";
+    c.rows.forEach(function(r){h+="<tr>"+r.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"});$("ov-log").innerHTML=h;
+    $("ov-plot").setAttribute("aria-label",c.aria);
+    players.ov.load({n:c.n,auto:false,label:function(k){return c.xlab+" "+k+" of "+c.n},delay:function(){return c.delay||500},finish:function(){},
+      render:function(k){var svg=$("ov-plot");svg.replaceChildren();if(c.render){c.render(svg,k);return}var W=640,H=240,pl=56,pr=150,pt=16,pb=30;
+        var sx=function(t){return pl+t/c.n*(W-pl-pr)},sy=function(v){return pt+(c.y[1]-v)/(c.y[1]-c.y[0])*(H-pt-pb)};
+        c.yt.forEach(function(v){el("line",{x1:pl,y1:sy(v),x2:W-pr,y2:sy(v),stroke:"#dfe5e3"},svg);txt(String(v).replace("-","−"),pl-6,sy(v)+4,"",svg,"end")});
+        [0,Math.round(c.n/2),c.n].forEach(function(t){txt(String(t),sx(t),H-12,"",svg)});txt(c.xlab,W-pr+18,H-12,"",svg,"start");
+        txt(c.ylab,pl,pt-4,"",svg,"start");
+        c.series.forEach(function(se,j){var d="";for(var t=0;t<=k;t++){d+=(t?"L":"M")+sx(t).toFixed(1)+" "+sy(se.vals[t]).toFixed(1)}
+          el("path",{d:d,fill:"none",stroke:se.color,"stroke-width":2.4,"stroke-dasharray":se.dash||""},svg);
+          for(var u=0;u<=k;u++)el("circle",{cx:sx(u),cy:sy(se.vals[u]),r:u===k?4.5:2.4,fill:se.color},svg);
+          var ty=sy(se.vals[k])+4+(se.dy||0);var lb=txt(se.name+" "+se.fmt(se.vals[k]),sx(k)+8,ty,"",svg,"start");lb.setAttribute("fill",se.color);lb.setAttribute("font-weight","700")})}});
+  }
+
+  /* navigation: a step's race plays the first time its tab opens; leaving a tab pauses it */
+  var tabs=Array.from(document.querySelectorAll(".step")),panels=Array.from(document.querySelectorAll(".stage"));
+  var nextNames=["Gradients","Geometry","Samples","Curvature","Momentum","Adaptive",""];
+  function show(i,focus){var old=order[cur];if(old!==order[i])players[old].pause();cur=i;
+    tabs.forEach(function(t,n){t.setAttribute("aria-selected",String(n===i));t.tabIndex=n===i?0:-1});panels.forEach(function(p,n){p.hidden=n!==i});
+    $("prev").disabled=i===0;$("next").disabled=i===panels.length-1;$("next-label").textContent=nextNames[i]?"Next: "+nextNames[i]+" ":"";$("pcount").textContent=(i+1)+" of "+panels.length;
+    var pl=players[order[i]];if(!pl.played&&!pl.ended)pl.play();
+    if(focus)panels[i].querySelector("h2").focus()}
+  tabs.forEach(function(t,i){t.addEventListener("click",function(){show(i,false)});t.addEventListener("keydown",function(e){var j=null;if(e.key==="ArrowRight")j=(i+1)%tabs.length;if(e.key==="ArrowLeft")j=(i+tabs.length-1)%tabs.length;if(e.key==="Home")j=0;if(e.key==="End")j=tabs.length-1;if(j!==null){e.preventDefault();show(j,false);tabs[j].focus()}})});
+  $("prev").addEventListener("click",function(){show(cur-1,true)});$("next").addEventListener("click",function(){show(cur+1,true)});
+
+  gradDraw(false,false);geoDraw(false,false);sampDraw(false,false);curvDraw(false,false);momDraw(false,false);adaDraw(false,false);overviewRun();show(0,false);
+})();
+</script>
+</body>
+</html>
