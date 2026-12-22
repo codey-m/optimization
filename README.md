@@ -1,6 +1,6 @@
 # Optimization learner materials
 
-Public learner notebooks for the Optimization course sequence, 6.7205.1x to 6.7205.4x. The current build holds
+Public learner notebooks for the Optimization course sequence, 6.7200.1x to 6.7200.4x. The current build holds
 the Module 1, Module 2 and Module 4 labs described below.
 
 ## Start here
@@ -16,9 +16,9 @@ so renaming a notebook, moving it, or renaming the repository breaks its Colab b
 
 | Notebook | Learner work | Course location |
 |---|---|---|
-| [`labs/lab1_standardizing.ipynb`](labs/lab1_standardizing.ipynb) | Write the logistic regression gradient, heavy ball, AdaGrad and a Newton step; compare them with gradient descent and Adam on one dataset presented two ways, scaled and mixed; rerun the diagnostic on real Dry Bean measurements for checkpoint 3 | Lab 1, 6.7205.1x |
-| [`labs/lab2_policy_evaluation.ipynb`](labs/lab2_policy_evaluation.ipynb) | Write importance-weighted rewards, policy advantages, bootstrap intervals and a comparison of two fixed policies; investigate misleading replay estimates, then apply the evaluator to steel-fault labels with simulated logging and a real randomized email experiment | Lab 2, 6.7205.2x; review build, not yet wired into the course |
-| [`labs/lab4_exploitability.ipynb`](labs/lab4_exploitability.ipynb) | Write regret matching, the sequence form, counterfactual values and a best response; run CFR and its CFR+ refinements on a fixed-opening phantom tic-tac-toe; compare a head-to-head table with exploitability; submit the strategy from an issued run | Lab 4, 6.7205.4x |
+| [`labs/lab1_standardizing.ipynb`](labs/lab1_standardizing.ipynb) | Write the logistic regression gradient, heavy ball, AdaGrad and a Newton step; compare them with gradient descent and Adam on one dataset presented two ways, scaled and mixed; rerun the diagnostic on real Dry Bean measurements for checkpoint 3 | Lab 1, 6.7200.1x |
+| [`labs/lab2_policy_evaluation.ipynb`](labs/lab2_policy_evaluation.ipynb) | Write importance-weighted rewards, policy advantages, bootstrap intervals and a comparison of two fixed policies; investigate misleading replay estimates, then apply the evaluator to steel-fault labels with simulated logging and a real randomized email experiment | Lab 2, 6.7200.2x; review build, not yet wired into the course |
+| [`labs/lab4_exploitability.ipynb`](labs/lab4_exploitability.ipynb) | Write regret matching, the sequence form, counterfactual values and a best response; run CFR and its CFR+ refinements on a fixed-opening phantom tic-tac-toe; compare a head-to-head table with exploitability; submit the strategy from an issued run | Lab 4, 6.7200.4x |
 
 The labs follow the courses' common pattern: changed readiness cases test whether the learner's functions
 transfer beyond the notebook's examples; later checkpoints ask what a record must hold, which claims the evidence

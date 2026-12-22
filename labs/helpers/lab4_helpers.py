@@ -1,4 +1,4 @@
-"""Provided code for Lab 4, 6.7205.4x. The public copy in codey-m/optimization (labs/helpers/) is written by
+"""Provided code for Lab 4, 6.7200.4x. The public copy in codey-m/optimization (labs/helpers/) is written by
 make_lab4_helpers.py from the course repository; do not edit it by hand.
 
 Both games use one layout. A player's information sets are rows, ordered so that a parent comes before its
