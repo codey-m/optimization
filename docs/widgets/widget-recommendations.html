@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What did your recommendation tell you?</title>
+<style>
+  body { margin: 0 auto; max-width: 44rem; padding: 1rem; color: #202329; font: 1rem/1.5 system-ui, sans-serif; }
+  h1 { margin-top: 0; font-size: 1.65rem; line-height: 1.2; }
+  fieldset { border: 1px solid #727b80; padding: .75rem; margin: 1rem 0; }
+  fieldset label { display: block; padding: .3rem 0; }
+  button { font: inherit; cursor: pointer; padding: .45rem .7rem; border: 1px solid #a31f34; border-radius: .35rem; background: #a31f34; color: white; margin: .2rem .2rem .2rem 0; }
+  button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #165a89; outline-offset: 3px; }
+  input[type=range] { display: block; width: min(100%, 24rem); margin: .75rem 0; accent-color: #a31f34; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; max-width: 36rem; }
+  th, td { border: 1px solid #727b80; padding: .45rem; text-align: center; }
+  caption { text-align: left; font-weight: 600; margin-bottom: .4rem; }
+  .included { background: #e7f2fa; }
+  .readout { background: #f2f4f5; padding: .7rem; }
+</style>
+<main>
+  <h1>What did your recommendation tell you?</h1>
+  <p>A device draws one of twenty equally likely slots. Each slot contains a pair of recommendations, one for each driver. For each driver, ten slots say “Go” and ten say “Stop”. A crash occurs if both go. Assume both drivers follow their recommendations.</p>
+  <form id="prediction">
+    <fieldset>
+      <legend>Can two rules with those same individual counts have different crash rates?</legend>
+      <label><input type="radio" name="guess" value="yes" required> Yes</label>
+      <label><input type="radio" name="guess" value="no" required> No</label>
+    </fieldset>
+    <button type="submit">Test my prediction</button>
+  </form>
+  <section id="experiment" hidden>
+    <h2 id="control-title" tabindex="-1">Compare two rules</h2>
+    <label for="pairs">Slots with Go/Go</label>
+    <input id="pairs" type="range" min="0" max="10" value="5">
+    <button id="independent" type="button">Use independent recommendations</button>
+    <button id="light" type="button">Use a coordinated light</button>
+    <p id="prediction-record"></p>
+    <p id="rule"></p>
+    <table>
+      <caption>Slot counts by recommendation pair</caption>
+      <thead><tr><th scope="col">Your message</th><th scope="col">Other driver gets Stop</th><th scope="col">Other driver gets Go</th></tr></thead>
+      <tbody>
+        <tr class="included"><th scope="row">Stop</th><td id="ss"></td><td id="sg"></td></tr>
+        <tr><th scope="row">Go</th><td id="gs"></td><td id="gg"></td></tr>
+      </tbody>
+    </table>
+    <p id="results" class="readout" role="status"></p>
+    <p id="prediction-feedback" role="status"></p>
+    <p>Switch between the two rules above. What changes after you get “Stop”? What stays the same before either driver sees a message?</p>
+    <details id="comparison" hidden>
+      <summary>Check the comparison</summary>
+      <p>The independent rule puts Go/Go in five slots. The coordinated light puts it in none. Of the ten slots in which you get “Stop”, the other driver gets “Go” in five under the independent rule and all ten under the light. Each driver gets “Go” in ten slots under either rule.</p>
+    </details>
+    <details>
+      <summary>Practice choosing a denominator</summary>
+      <p>In twenty paired reports, eight first reports say “Wait”. Six of those eight have “Go” as the second report. Given that the first report says “Wait”, what fraction have “Go” as the second report?</p>
+      <details>
+        <summary>Show the denominator</summary>
+        <p>Only the eight reports that start with “Wait” are possible. Six of those eight have “Go” second, so the fraction is 6/8.</p>
+      </details>
+    </details>
+    <p><button id="reset" type="button">Make another prediction</button></p>
+  </section>
+  <noscript>
+    <style>#prediction { display: none; }</style>
+    <p>Can two rules with the same individual counts have different crash rates? Make a prediction before opening the comparison.</p>
+    <details>
+      <summary>Compare the rules using counts</summary>
+      <p>Under independent recommendations, each of the four pairs appears in five slots. Under a coordinated light, “Stop/Go” and “Go/Stop” each appear in ten slots. The other pairs appear in zero slots.</p>
+      <p>For each rule, count the slots that would lead to a crash. Then restrict to the ten slots in which your message says “Stop”. In how many of these does the other driver get “Go”?</p>
+      <details><summary>Check the comparison</summary><p>Yes. The crash counts differ (five and zero) even though the individual message counts agree. Given “Stop”, the Go counts for the other driver are five and ten out of ten.</p></details>
+    </details>
+  </noscript>
+</main>
+<script>
+  const prediction = document.querySelector("#prediction");
+  const experiment = document.querySelector("#experiment");
+  const slider = document.querySelector("#pairs");
+  const results = document.querySelector("#results");
+  const feedback = document.querySelector("#prediction-feedback");
+  const comparison = document.querySelector("#comparison");
+  let guess = null;
+  const viewedRules = new Set();
+
+  function recommendationCounts(crashes) {
+    const total = 20;
+    const eachDriverGoes = total / 2;
+    const onlyOneGoes = eachDriverGoes - crashes;
+    return [crashes, onlyOneGoes, onlyOneGoes, crashes];
+  }
+
+  function showCounts(crashes) {
+    slider.value = crashes;
+    const counts = recommendationCounts(crashes);
+    ["ss", "sg", "gs", "gg"].forEach((id, index) => {
+      document.getElementById(id).textContent = counts[index];
+    });
+    const stopCount = counts[0] + counts[1];
+    document.querySelector("#rule").textContent = crashes === 0 ? "Coordinated light" :
+      crashes === 5 ? "Independent recommendations" : "Trial rule";
+    results.textContent = `Each driver gets Go in 10 of 20 slots. Crash count is ${crashes} of 20 slots. Given your Stop message, the other driver gets Go in ${counts[1]} of ${stopCount} slots.`;
+    if (crashes === 0 || crashes === 5) viewedRules.add(crashes);
+    if (viewedRules.size === 2 && comparison.hidden) {
+      const verdict = guess === "yes" ? "Your prediction held." : "The comparison shows a different result from your prediction.";
+      feedback.textContent = `${verdict} The crash count goes from five slots to zero while each driver still gets Go in ten slots.`;
+      comparison.hidden = false;
+    }
+  }
+
+  prediction.addEventListener("submit", event => {
+    event.preventDefault();
+    guess = new FormData(prediction).get("guess");
+    document.querySelector("#prediction-record").textContent =
+      guess === "yes" ? "You predicted different crash rates are possible." :
+        "You predicted the crash rates must agree.";
+    experiment.hidden = false;
+    prediction.hidden = true;
+    showCounts(5);
+    document.querySelector("#control-title").focus();
+  });
+  slider.addEventListener("input", () => showCounts(Number(slider.value)));
+  document.querySelector("#independent").addEventListener("click", () => showCounts(5));
+  document.querySelector("#light").addEventListener("click", () => showCounts(0));
+  document.querySelector("#reset").addEventListener("click", () => {
+    experiment.hidden = true;
+    results.textContent = "";
+    guess = null;
+    viewedRules.clear();
+    feedback.textContent = "";
+    comparison.hidden = true;
+    experiment.querySelectorAll("details").forEach(detail => { detail.open = false; });
+    prediction.reset();
+    prediction.hidden = false;
+    prediction.querySelector("input").focus();
+  });
+</script>
+</html>
