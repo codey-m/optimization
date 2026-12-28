@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three runs from the same start</title>
+<!--
+  Worked-solution visual for Optimization 1.2 S5 Concept check 4 (m1_1_2_s5_cc1), adopted from the pilot of
+  2026-12-28 (pilot review: extend in solutions after repair). Embedded in the check's solution by checks_m1.py, so
+  it appears only once the answer is shown (to be confirmed in Studio). Changing any step size, or Reset, stops a
+  running replay and starts all three runs again, so the tables and the status always describe the same step
+  (repair tested 2026-12-28: one step then a change, a change during playback, a change after playback). The check asks on which of A, B, C minus the gradient can point off the line to the minimizer;
+  this replay shows all three runs from (1,1) side by side with the angle between minus the gradient and the direction
+  to the minimizer at every step. It never grades anything, so it may show the answer.
+  Every number is computed from the iterates on screen (WP-7). Checks written to <body> (WP-8): data-check-diagonal
+  (A and B stay at angle 0 for every listed step size and 40 steps), data-check-offline (C starts about 38.7 degrees off
+  the line for every step size, and at eta = 1/10 stays there at every step), data-check-factors (C at eta = 1/10
+  multiplies u by 0.8 and v by -0.8 each step). On C at eta = 1/18, v reaches 0 in one step and the run then heads
+  straight along the u axis; at 1/30 the angle shrinks toward 0 as v dies out. The page says nothing to the contrary.
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--lvl:#9fb1bd;--path:#1864ab;--grad:#A31F34;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:64rem;margin:0 auto;padding:clamp(1rem,3vw,1.6rem)}
+  h1{font-size:clamp(1.3rem,3vw,1.7rem);line-height:1.2;margin:0 0 .4rem}
+  p{margin:.35rem 0}
+  .prompt{max-width:72ch;color:var(--mute)}
+  .controls{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.7rem 0}
+  button{font:inherit;min-height:44px;padding:.35rem .9rem;border-radius:.45rem;border:1px solid #A31F34;background:#fff;color:#A31F34;cursor:pointer}
+  button.primary{background:#A31F34;color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(15.5rem,1fr));gap:.8rem}
+  .panel{border:1px solid var(--line);border-radius:.7rem;padding:.6rem .7rem}
+  .panel h2{font-size:1.05rem;margin:0 0 .3rem}
+  .panel label{font-size:.95rem;color:var(--mute);margin-right:.3rem}
+  select{font:inherit;min-height:40px;border-radius:.4rem;border:1px solid var(--line);padding:0 .4rem}
+  svg{width:100%;height:auto;display:block;margin:.4rem 0}
+  table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.95rem;width:100%}
+  th,td{text-align:right;padding:.1rem .35rem;border-bottom:1px solid #eef1f3}
+  th:first-child,td:first-child{text-align:left}
+  .key{font-size:.9rem;color:var(--mute)}
+  .key i{display:inline-block;width:1.8em;height:0;vertical-align:middle;margin:0 .3em 0 .8em}
+  .sr{position:absolute;left:-9999px}
+  .tbl{max-height:11rem;overflow-y:auto;border:1px solid #eef1f3;border-radius:.4rem}
+  .tbl:focus-visible{outline:3px solid var(--focus)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Three runs from the same start</h1>
+  <p class="prompt">Gradient descent starts at (1, 1) on A: u² + v², B: 9u² + 9v² and C: u² + 9v². Each panel draws level sets, the run so far, minus the gradient at the current point (solid arrow, direction only) and the straight line to the minimizer (dashed). Choose a step size for each function, then step all three runs together. Changing any step size starts all three runs again.</p>
+  <p class="prompt">Then change C's step size to 1/18. Does the step size change the first direction? Where does the second step point?</p>
+  <div class="controls">
+    <button id="step" class="primary" type="button">One step</button>
+    <button id="play" type="button">Play to step 12</button>
+    <button id="reset" type="button">Reset</button>
+  </div>
+  <p class="key">Key: <i style="border-top:3px solid var(--grad)"></i>minus the gradient <i style="border-top:2px dashed var(--ink)"></i>line to the minimizer <i style="border-top:2px solid var(--path)"></i>run so far, a dot per step</p>
+  <div class="panels" id="panels"></div>
+  <p id="status" class="sr" role="status" aria-live="polite"></p>
+  <noscript><p>This replay needs JavaScript. From (1, 1), minus the gradient is (−2, −2) on A, (−18, −18) on B and (−2, −18) on C. On A and B it points straight at the minimizer at every step. On C with step 1/10 each step multiplies u by 0.8 and v by −0.8: (0.8, −0.8), (0.64, 0.64), (0.512, −0.512), and so on, crossing the u axis at every step.</p></noscript>
+</main>
+<script>
+(() => {
+  const FUNCS = [
+    {id: 'A', name: 'A: u² + v²', a: 1, b: 1, shape: 'circles', steps: [['1/2', 1 / 2], ['1/4', 1 / 4], ['1/8', 1 / 8]], pick: 1},
+    {id: 'B', name: 'B: 9u² + 9v²', a: 9, b: 9, shape: 'circles', steps: [['1/18', 1 / 18], ['1/36', 1 / 36], ['1/72', 1 / 72]], pick: 1},
+    {id: 'C', name: 'C: u² + 9v²', a: 1, b: 9, shape: 'ellipses, three times as long along u as along v', steps: [['1/10', 1 / 10], ['1/18', 1 / 18], ['1/30', 1 / 30]], pick: 0},
+  ];
+  const START = [1, 1], R = 1.35, W = 300, NS = 'http://www.w3.org/2000/svg';
+  const $ = s => document.querySelector(s);
+  const f = (F, [u, v]) => F.a * u * u + F.b * v * v;
+  const grad = (F, [u, v]) => [2 * F.a * u, 2 * F.b * v];
+  const next = (F, x, eta) => { const g = grad(F, x); return [x[0] - eta * g[0], x[1] - eta * g[1]]; };
+  /* angle in degrees between minus the gradient and the direction to the minimizer (minus x) */
+  function angle(F, x) {
+    const g = grad(F, x), nx = Math.hypot(...x), ng = Math.hypot(...g);
+    if (nx < 1e-9) return null;
+    return Math.atan2(Math.abs(g[0] * x[1] - g[1] * x[0]), g[0] * x[0] + g[1] * x[1]) * 180 / Math.PI;
+  }
+  const fx = x => (x.toFixed(3) === '-0.000' ? '0.000' : x.toFixed(3));
+  const sx = u => W / 2 + (W / 2) * u / R, sy = v => W / 2 - (W / 2) * v / R;
+  function el(svg, n, a) { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; }
+
+  const panels = FUNCS.map(F => {
+    const box = document.createElement('section'); box.className = 'panel';
+    box.innerHTML = `<h2>${F.name}</h2>
+      <label for="eta-${F.id}">Step size η</label>
+      <select id="eta-${F.id}">${F.steps.map(([t], i) => `<option value="${i}"${i === F.pick ? ' selected' : ''}>${t}</option>`).join('')}</select>
+      <svg viewBox="0 0 ${W} ${W}" role="img" aria-describedby="desc-${F.id}"></svg>
+      <p id="desc-${F.id}" class="sr"></p>
+      <div class="tbl" tabindex="0" role="region" aria-label="Steps of the run on ${F.id}"><table aria-label="Run on ${F.id}"><thead><tr><th scope="col">Step</th><th scope="col">u</th><th scope="col">v</th><th scope="col">f</th><th scope="col">Angle off the line</th></tr></thead><tbody></tbody></table></div>`;
+    $('#panels').appendChild(box);
+    const P = {F, box, svg: box.querySelector('svg'), body: box.querySelector('tbody'), sel: box.querySelector('select'), path: [START.slice()]};
+    P.sel.addEventListener('change', resetAll);
+    return P;
+  });
+  const eta = P => P.F.steps[+P.sel.value][1];
+  let timer = null;
+  function resetAll() {
+    if (timer !== null) { clearTimeout(timer); timer = null; $('#play').disabled = false; }
+    panels.forEach(P => P.path = [START.slice()]);
+    draw();
+  }
+
+  function draw() {
+    for (const P of panels) {
+      const {F, svg, path} = P, x = path[path.length - 1];
+      svg.replaceChildren();
+      el(svg, 'line', {x1: 0, x2: W, y1: sy(0), y2: sy(0), stroke: '#e6eaed'});
+      el(svg, 'line', {y1: 0, y2: W, x1: sx(0), x2: sx(0), stroke: '#e6eaed'});
+      const f0 = f(F, START);
+      for (const s of [1, 0.5, 0.22, 0.08, 0.02]) {
+        const c = f0 * s;
+        el(svg, 'ellipse', {cx: sx(0), cy: sy(0), rx: (W / 2) * Math.sqrt(c / F.a) / R, ry: (W / 2) * Math.sqrt(c / F.b) / R, fill: 'none', stroke: 'var(--lvl)', 'stroke-width': 1});
+      }
+      el(svg, 'polyline', {points: path.map(([u, v]) => `${sx(u)},${sy(v)}`).join(' '), fill: 'none', stroke: 'var(--path)', 'stroke-width': 2});
+      path.forEach(([u, v]) => el(svg, 'circle', {cx: sx(u), cy: sy(v), r: 3.2, fill: 'var(--path)'}));
+      el(svg, 'line', {x1: sx(x[0]), y1: sy(x[1]), x2: sx(0), y2: sy(0), stroke: 'var(--ink)', 'stroke-width': 1.6, 'stroke-dasharray': '5 4'});
+      const g = grad(F, x), ng = Math.hypot(...g);
+      if (ng > 1e-9) {
+        const L = 0.55, ex = x[0] - L * g[0] / ng, ey = x[1] - L * g[1] / ng;
+        el(svg, 'line', {x1: sx(x[0]), y1: sy(x[1]), x2: sx(ex), y2: sy(ey), stroke: 'var(--grad)', 'stroke-width': 3});
+        const ang = Math.atan2(sy(ey) - sy(x[1]), sx(ex) - sx(x[0])), h = 9;
+        el(svg, 'polygon', {points: [[sx(ex), sy(ey)], [sx(ex) - h * Math.cos(ang - 0.45), sy(ey) - h * Math.sin(ang - 0.45)], [sx(ex) - h * Math.cos(ang + 0.45), sy(ey) - h * Math.sin(ang + 0.45)]].map(p => p.join(',')).join(' '), fill: 'var(--grad)'});
+      }
+      el(svg, 'rect', {x: sx(0) - 4, y: sy(0) - 4, width: 8, height: 8, fill: 'var(--ink)'});
+      const wrap = P.box.querySelector('.tbl');
+      P.body.innerHTML = path.map((p, k) => { const a = angle(F, p); return `<tr><td>${k}</td><td>${fx(p[0])}</td><td>${fx(p[1])}</td><td>${fx(f(F, p))}</td><td>${a === null ? 'at the minimizer' : a.toFixed(1) + '°'}</td></tr>`; }).join('');
+      wrap.scrollTop = wrap.scrollHeight;
+      const a = angle(F, x);
+      box_desc(P, x, a);
+    }
+    const k = panels[0].path.length - 1;
+    if (!panels.every(P => P.path.length === k + 1)) throw new Error('panels out of step');
+    $('#status').textContent = `Step ${k}. ` + panels.map(P => { const a = angle(P.F, P.path[k]); return `${P.F.id}: ${a === null ? 'at the minimizer' : a.toFixed(1) + ' degrees off the line'}`; }).join('; ') + '.';
+  }
+  function box_desc(P, x, a) {
+    const k = P.path.length - 1;
+    P.box.querySelector('.sr').textContent = `Level sets of ${P.F.id} are ${P.F.shape} around the minimizer at the origin. After ${k} steps with step size ${P.F.steps[+P.sel.value][0]}, the point is (${fx(x[0])}, ${fx(x[1])}). ` + (a === null ? 'The run has reached the minimizer.' : `Minus the gradient points ${a.toFixed(1)} degrees off the line to the minimizer.`);
+  }
+  const stepAll = () => { for (const P of panels) P.path.push(next(P.F, P.path[P.path.length - 1], eta(P))); };
+  $('#step').addEventListener('click', () => { if (panels[0].path.length <= 40) { stepAll(); draw(); } });
+  $('#reset').addEventListener('click', resetAll);
+  $('#play').addEventListener('click', () => {
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still) { while (panels[0].path.length < 13) stepAll(); draw(); return; }
+    if (timer !== null) return;
+    const b = $('#play'); b.disabled = true;
+    const tick = () => {
+      if (panels[0].path.length < 13) { stepAll(); draw(); timer = setTimeout(tick, 350); }
+      else { timer = null; b.disabled = false; }
+    };
+    tick();
+  });
+
+  /* checks (WP-8) */
+  const ok = b => b ? 'ok' : 'fail';
+  let diag = true, off = Math.abs(angle(FUNCS[2], START) - 38.66) < 0.05;
+  for (const F of FUNCS) for (const [, e] of F.steps) {
+    let x = START.slice();
+    for (let k = 0; k < 40; k++) {
+      const a = angle(F, x);
+      if (F.id !== 'C' && a !== null && a > 1e-6) diag = false;
+      if (F.id === 'C' && e === 1 / 10 && Math.abs(a - angle(F, START)) > 1e-6) off = false;
+      x = next(F, x, e);
+    }
+  }
+  const c1 = next(FUNCS[2], START, 1 / 10);
+  document.body.dataset.checkDiagonal = ok(diag);
+  document.body.dataset.checkOffline = ok(off);
+  document.body.dataset.checkFactors = ok(Math.abs(c1[0] - 0.8) < 1e-12 && Math.abs(c1[1] + 0.8) < 1e-12);
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worked-solution figure</title>
+<!--
+  Worked-solution figures for Optimization concept checks (2026-12-28, interactive-check diagnosis). Each one sits
+  in a check's solution, so it appears only after the answer and may show it. The check passes the learner's own
+  variant numbers in the URL; every value on screen is computed from them (WP-7), and the page asserts its own
+  claims (WP-8: data-check-* on <body>). One slider per figure, a live readout of the numbers it changes (WP-11),
+  and a text description that follows the slider. Figures:
+    ?fig=overshoot&a=&eta=      1.2 S4  gradient descent on f = a/2 x^2: iterates, and eta against 1/a and 2/a
+    ?fig=factors                1.4 S4  AdaGrad's and RMSProp's factors for a coordinate whose gradient drops at 1,000
+    ?fig=kl&ra=&ka=&rb=&kb=     3.4 S8  J1 and J2 as lines in beta, crossing at the tie
+    ?fig=indiff&a=              4.1 S7  T and B against the column player's mix; the row player's payoff for its own mix
+    ?fig=crash&g=&c=            4.2 S6  the crash rectangle in the unit square of the two go probabilities
+  Check review, 2026-12-28: each slider runs over a list of stops that holds the exact values the figure is about
+  (the tie, the equilibrium, 1/a and 2/a, the check's own step), and a button beside the slider jumps to each one.
+  The self-check sweeps every reachable stop: the special state appears at its stop and nowhere else (VER-11).
+  Numbers under 0.1 keep three significant digits, so a small positive probability never prints as 0.
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--one:#1864ab;--two:#A31F34;--fill:#f3d9de;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:46rem;margin:0 auto;padding:clamp(.7rem,3vw,1.1rem)}
+  h1{font-size:1.15rem;margin:0 0 .3rem}
+  p{margin:.35rem 0}
+  .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:.6rem}
+  .figs>div{width:100%;max-width:30rem;justify-self:center}
+  svg{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:.5rem;background:#fff}
+  label{display:block;font-weight:600;margin-top:.5rem}
+  input[type=range]{width:100%;min-height:44px}
+  .jumps{display:flex;flex-wrap:wrap;gap:.4rem;margin:.1rem 0 .3rem}
+  .jumps button{font:inherit;font-size:.92rem;min-height:40px;padding:.2rem .7rem;border-radius:.4rem;border:1px solid var(--two);background:#fff;color:var(--two);cursor:pointer}
+  .readout{font-variant-numeric:tabular-nums;background:#f6f8f9;border-radius:.4rem;padding:.35rem .6rem}
+  .key{font-size:.92rem;color:var(--mute)}
+  .key i{display:inline-block;width:1.6em;height:0;vertical-align:middle;margin:0 .3em 0 .7em}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .sr{position:absolute;left:-9999px}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <p id="prompt"></p>
+  <div class="figs" id="figs"></div>
+  <p class="key" id="key"></p>
+  <label for="s" id="slabel"></label>
+  <input type="range" id="s">
+  <div class="jumps" id="jumps"></div>
+  <p class="readout" id="readout" role="status" aria-live="polite"></p>
+  <noscript><p>This figure needs JavaScript. The worked solution above gives every value it would show.</p></noscript>
+</main>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search), num = (k, d) => (q.get(k) === null ? d : +q.get(k));
+  const $ = s => document.querySelector(s), NS = 'http://www.w3.org/2000/svg';
+  /* three decimals, or three significant digits below 0.1, so 0.000098 never prints as 0 */
+  const f3 = x => (Math.abs(x) < 1e-12 ? '0' : Math.abs(x) < 0.1 ? String(+x.toPrecision(3)) : String(+x.toFixed(3)));
+  const W = 320, H = 240, M = {l: 40, r: 12, t: 12, b: 34};
+  function panel(id, label) {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-labelledby', id + '-t'); svg.setAttribute('aria-describedby', id + '-d');
+    const box = document.createElement('div');
+    box.innerHTML = `<p class="sr" id="${id}-t">${label}</p><p class="sr" id="${id}-d"></p>`;
+    box.prepend(svg); $('#figs').append(box);
+    return {svg, desc: box.querySelector(`#${id}-d`)};
+  }
+  function el(svg, n, a, text) { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.append(e); return e; }
+  /* axes with a linear map; returns the map */
+  function axes(svg, x0, x1, y0, y1, xl, yl, xt, yt) {
+    svg.replaceChildren();
+    const X = x => M.l + (x - x0) / (x1 - x0) * (W - M.l - M.r), Y = y => H - M.b - (y - y0) / (y1 - y0) * (H - M.t - M.b);
+    el(svg, 'line', {x1: M.l, x2: W - M.r, y1: Y(Math.max(y0, Math.min(y1, 0))), y2: Y(Math.max(y0, Math.min(y1, 0))), stroke: '#9aa6ae'});
+    el(svg, 'line', {x1: M.l, x2: M.l, y1: M.t, y2: H - M.b, stroke: '#9aa6ae'});
+    for (const t of xt) { el(svg, 'line', {x1: X(t), x2: X(t), y1: H - M.b, y2: H - M.b + 4, stroke: '#9aa6ae'}); el(svg, 'text', {x: X(t), y: H - M.b + 15, 'text-anchor': 'middle', 'font-size': 10, fill: '#3d4f5c'}, f3(t)); }
+    for (const t of yt) el(svg, 'text', {x: M.l - 4, y: Y(t) + 3, 'text-anchor': 'end', 'font-size': 10, fill: '#3d4f5c'}, f3(t));
+    el(svg, 'text', {x: (M.l + W - M.r) / 2, y: H - 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#182632'}, xl);
+    el(svg, 'text', {x: 10, y: (M.t + H - M.b) / 2, 'text-anchor': 'middle', 'font-size': 11, fill: '#182632', transform: `rotate(-90 10 ${(M.t + H - M.b) / 2})`}, yl);
+    return {X, Y};
+  }
+  const line = (svg, m, pts, color, extra = {}) => el(svg, 'polyline', Object.assign({points: pts.map(([x, y]) => `${m.X(x)},${m.Y(y)}`).join(' '), fill: 'none', stroke: color, 'stroke-width': 2.5}, extra));
+  const dot = (svg, m, x, y, color) => el(svg, 'circle', {cx: m.X(x), cy: m.Y(y), r: 4.5, fill: color});
+  const vline = (svg, m, x, y0, y1) => el(svg, 'line', {x1: m.X(x), x2: m.X(x), y1: m.Y(y0), y2: m.Y(y1), stroke: '#182632', 'stroke-dasharray': '4 3'});
+  const checks = {};
+
+  /* n even steps from lo to hi; each exact value in keys replaces the nearest step (or joins the list) */
+  function stops(lo, hi, n, keys) {
+    const v = [];
+    for (let i = 0; i <= n; i++) v.push(lo + (hi - lo) * i / n);
+    for (const k of keys) {
+      let j = 0; for (let i = 1; i < v.length; i++) if (Math.abs(v[i] - k) < Math.abs(v[j] - k)) j = i;
+      if (Math.abs(v[j] - k) < (hi - lo) / n / 2 && !keys.includes(v[j])) v[j] = k; else if (!v.includes(k)) v.push(k);
+    }
+    return v.sort((x, y) => x - y);
+  }
+  /* the slider moves over the stops by index; jumps are buttons to named stops */
+  function slider(label, vals, start, jumps, draw) {
+    const s = $('#s'), at = x => vals.reduce((b, v, i) => (Math.abs(v - x) < Math.abs(vals[b] - x) ? i : b), 0);
+    Object.assign(s, {min: 0, max: vals.length - 1, step: 1, value: at(start)});
+    $('#slabel').textContent = label;
+    const go = () => { const v = vals[+s.value]; s.setAttribute('aria-valuetext', f3(v)); draw(v); };
+    s.oninput = go;
+    for (const [text, x] of jumps) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = text;
+      b.onclick = () => { s.value = at(x); go(); };
+      $('#jumps').append(b);
+    }
+    go();
+    return {vals, at};
+  }
+  /* every reachable stop: the special state holds exactly at the stops listed, and nowhere else */
+  const sweep = (vals, special, where) => vals.every(v => special(v) === where.some(w => w === v));
+
+  const FIGS = {
+    overshoot() {
+      const a = num('a', 4), eta0 = num('eta', 0.4);
+      $('#title').textContent = 'Gradient descent on f(x) = ' + f3(a) + '/2 x²';
+      $('#prompt').textContent = `Each step multiplies x by 1 − ${f3(a)}η. Move the step size across 1/${f3(a)} and 2/${f3(a)}: when do the iterates change sides, and when do they grow?`;
+      $('#key').innerHTML = '<i style="border-top:2.5px solid var(--one)"></i>iterate x<sub>k</sub> against k, from x<sub>0</sub> = 1';
+      const P = panel('p1', 'Iterates of gradient descent');
+      const side = r => (Math.abs(r) <= 1e-9 ? 'land on 0' : r < 0 ? 'alternate sides of 0' : 'stay on one side of 0');
+      const size = r => (Math.abs(Math.abs(r) - 1) <= 1e-9 ? 'keep their size' : Math.abs(r) < 1 ? 'shrink toward 0' : 'grow without bound');
+      const draw = eta => {
+        let r = 1 - a * eta; if (Math.abs(r) <= 1e-9) r = 0; if (Math.abs(r + 1) <= 1e-9) r = -1;
+        const xs = [1]; for (let k = 0; k < 12; k++) xs.push(xs[k] * r);
+        const top = Math.max(1, ...xs.map(Math.abs)), m = axes(P.svg, 0, 12, -top, top, 'step k', 'x', [0, 4, 8, 12], [-top, 0, top]);
+        line(P.svg, m, xs.map((x, k) => [k, x]), 'var(--one)'); xs.forEach((x, k) => dot(P.svg, m, k, x, 'var(--one)'));
+        const txt = `η = ${f3(eta)}, so the factor 1 − ${f3(a)}η is ${f3(r)}: the iterates ${side(r)} and ${size(r)}. Here 1/${f3(a)} = ${f3(1 / a)} and 2/${f3(a)} = ${f3(2 / a)}.`;
+        $('#readout').textContent = txt; P.desc.textContent = txt + ' The first iterates are ' + xs.slice(0, 5).map(f3).join(', ') + '.';
+      };
+      const vals = stops(0.01 / a, 2.4 / a, 239, [1 / a, 2 / a, eta0]);
+      slider('Step size η', vals, eta0, [['The check\'s step', eta0], [`η = 1/${f3(a)}`, 1 / a], [`η = 2/${f3(a)}`, 2 / a]], draw);
+      const r0 = 1 - a * eta0;
+      checks.overshoot = (r0 < 0 && Math.abs(r0) < 1
+        && sweep(vals, v => side(1 - a * v) === 'land on 0', [1 / a])
+        && sweep(vals, v => size(1 - a * v) === 'keep their size', [2 / a])) ? 'ok' : 'fail';
+    },
+    factors() {
+      $('#title').textContent = 'One coordinate: large gradients until iteration 1,000, small ones after';
+      $('#prompt').textContent = 'The gradient is 10 up to iteration 1,000 and 0.1 after. Move to any iteration and compare the two factors with their values at 1,000.';
+      $('#key').innerHTML = '<i style="border-top:2.5px solid var(--one)"></i>AdaGrad <i style="border-top:2.5px dashed var(--two)"></i>RMSProp, β = 0.9 (log scale)';
+      const T = 2000, ada = [], rms = []; let S = 0, V = 0;
+      for (let t = 1; t <= T; t++) { const g = t <= 1000 ? 10 : 0.1; S += g * g; V = 0.9 * V + g * g; ada.push(1 / Math.sqrt(S)); rms.push(1 / Math.sqrt(V)); }
+      const P = panel('p1', 'Factors over iterations');
+      const lg = Math.log10, lo = Math.floor(lg(Math.min(...ada, ...rms))), hi = Math.ceil(lg(Math.max(...ada, ...rms)));
+      const draw = t => {
+        const m = axes(P.svg, 0, T, lo, hi, 'iteration', 'log₁₀ factor', [0, 1000, 2000], [lo, 0, hi]);
+        const pick = arr => arr.filter((_, i) => i % 10 === 0).map((v, j) => [j * 10 + 1, lg(v)]);
+        line(P.svg, m, pick(ada), 'var(--one)'); line(P.svg, m, pick(rms), 'var(--two)', {'stroke-dasharray': '6 4'});
+        vline(P.svg, m, t, lo, hi); dot(P.svg, m, t, lg(ada[t - 1]), 'var(--one)'); dot(P.svg, m, t, lg(rms[t - 1]), 'var(--two)');
+        const txt = `At iteration ${t}: AdaGrad's factor is ${ada[t - 1].toPrecision(3)} (${ada[999].toPrecision(3)} at 1,000); RMSProp's is ${rms[t - 1].toPrecision(3)} (${rms[999].toPrecision(3)} at 1,000).`;
+        $('#readout').textContent = txt; P.desc.textContent = 'AdaGrad\'s factor falls during the large gradients and stays low after them; RMSProp\'s falls, then rises within a few dozen iterations once the gradients turn small. ' + txt;
+      };
+      const vals = Array.from({length: T}, (_, i) => i + 1);
+      slider('Iteration', vals, 2000, [['Iteration 1,000', 1000], ['Iteration 2,000', 2000]], draw);
+      checks.factors = (ada[1999] <= ada[999] && rms[1999] > 10 * rms[999]
+        && vals.every(t => t <= 1000 || ada[t - 1] <= ada[999])) ? 'ok' : 'fail';
+    },
+    kl() {
+      const ra = num('ra', 2), ka = num('ka', 0.5), rb = num('rb', 6), kb = num('kb', 2.5), tie = (rb - ra) / (kb - ka);
+      $('#title').textContent = 'J for each policy as β grows';
+      $('#prompt').textContent = 'Each policy\'s J is a line in β whose slope is minus its divergence from the reference. Move β past the crossing: which line is on top on each side?';
+      $('#key').innerHTML = '<i style="border-top:2.5px solid var(--one)"></i>Policy 1 <i style="border-top:2.5px dashed var(--two)"></i>Policy 2';
+      const P = panel('p1', 'J against beta for two policies'), B = 2 * tie;
+      const J = (r, k, b) => r - b * k, ys = [J(ra, ka, 0), J(rb, kb, 0), J(ra, ka, B), J(rb, kb, B)];
+      const scale = Math.max(...ys.map(Math.abs), 1), ties = b => Math.abs(J(ra, ka, b) - J(rb, kb, b)) <= 1e-9 * scale;
+      const draw = b => {
+        const m = axes(P.svg, 0, B, Math.min(...ys), Math.max(...ys), 'β', 'J', [0, tie, B], [Math.min(...ys), Math.max(...ys)]);
+        line(P.svg, m, [[0, J(ra, ka, 0)], [B, J(ra, ka, B)]], 'var(--one)'); line(P.svg, m, [[0, J(rb, kb, 0)], [B, J(rb, kb, B)]], 'var(--two)', {'stroke-dasharray': '6 4'});
+        vline(P.svg, m, b, Math.min(...ys), Math.max(...ys)); dot(P.svg, m, b, J(ra, ka, b), 'var(--one)'); dot(P.svg, m, b, J(rb, kb, b), 'var(--two)');
+        const j1 = J(ra, ka, b), j2 = J(rb, kb, b), lead = ties(b) ? 'the two tie' : j1 > j2 ? 'Policy 1 is larger' : 'Policy 2 is larger';
+        const txt = `β = ${f3(b)}: J₁ = ${f3(j1)}, J₂ = ${f3(ties(b) ? j1 : j2)}, so ${lead}. The lines cross at β = ${f3(tie)}.`;
+        $('#readout').textContent = txt; P.desc.textContent = `Two falling lines: Policy 1 starts at ${f3(ra)} and falls by ${f3(ka)} per unit of β; Policy 2 starts at ${f3(rb)} and falls by ${f3(kb)}. ` + txt;
+      };
+      const vals = stops(0, B, 200, [tie]);
+      slider('β', vals, tie / 2, [['β at the crossing', tie]], draw);
+      checks.kl = (ties(tie) && J(ra, ka, 1.5 * tie) > J(rb, kb, 1.5 * tie) && sweep(vals, ties, [tie])) ? 'ok' : 'fail';
+    },
+    indiff() {
+      const a = num('a', 2), y0 = 1 / (1 + a);
+      $('#title').textContent = 'What makes the row player indifferent?';
+      $('#prompt').textContent = 'Move the column player\'s probability of L. Left: what T and B earn against it. Right: what each mix of T and B earns. When does the right-hand line go flat?';
+      $('#key').innerHTML = '<i style="border-top:2.5px solid var(--one)"></i>T, or the row player\'s mix <i style="border-top:2.5px dashed var(--two)"></i>B';
+      const L = panel('p1', 'Payoffs of T and B against the column mix'), R = panel('p2', 'Payoff of each row mix');
+      const top = Math.max(a, 1), flat = y => Math.abs(a * y - (1 - y)) <= 1e-9 * top;
+      const draw = y => {
+        const uT = a * y, uB = flat(y) ? a * y : 1 - y;
+        let m = axes(L.svg, 0, 1, 0, top, 'probability of L', 'payoff', [0, y0, 1], [0, top]);
+        line(L.svg, m, [[0, 0], [1, a]], 'var(--one)'); line(L.svg, m, [[0, 1], [1, 0]], 'var(--two)', {'stroke-dasharray': '6 4'});
+        vline(L.svg, m, y, 0, top); dot(L.svg, m, y, uT, 'var(--one)'); dot(L.svg, m, y, uB, 'var(--two)');
+        m = axes(R.svg, 0, 1, 0, top, 'row player\'s probability of T', 'payoff', [0, 0.5, 1], [0, top]);
+        line(R.svg, m, [[0, uB], [1, uT]], 'var(--one)');
+        const txt = `With L at ${f3(y)}: T earns ${f3(uT)} and B earns ${f3(uB)}, so ` + (flat(y) ? 'every mix of T and B earns the same: the right-hand line is flat.' : `${uT > uB ? 'T' : 'B'} is the only best response, and the right-hand line slopes toward it.`) + ` They are equal at L = ${f3(y0)}.`;
+        $('#readout').textContent = txt; L.desc.textContent = `T's payoff rises from 0 to ${f3(a)} as L's probability goes from 0 to 1; B's falls from 1 to 0. ` + txt; R.desc.textContent = `A straight line from B's payoff ${f3(uB)} at probability 0 of T to T's payoff ${f3(uT)} at probability 1.`;
+      };
+      const vals = stops(0, 1, 100, [y0]);
+      slider('Column player\'s probability of L', vals, y0, [['L at the tie', y0]], draw);
+      checks.indiff = (flat(y0) && sweep(vals, flat, [y0])) ? 'ok' : 'fail';
+    },
+    crash() {
+      const g = num('g', 1), c = num('c', 9), p0 = g / (g + c);
+      $('#title').textContent = 'Where the crash comes from';
+      $('#prompt').textContent = 'Each side of the square is one driver\'s probability of going. The shaded rectangle is the chance both go. Move the shared probability of going: what does going pay at each value, and how large is the rectangle at the equilibrium?';
+      $('#key').innerHTML = '<span style="display:inline-block;width:1em;height:1em;background:var(--fill);border:1px solid var(--two);vertical-align:middle;margin:0 .3em 0 .7em"></span>both go: a crash';
+      const P = panel('p1', 'Unit square of the two drivers\' go probabilities');
+      const pay = p => g * (1 - p) - c * p, even = p => Math.abs(pay(p)) <= 1e-9 * (g + c);
+      const draw = p => {
+        const m = axes(P.svg, 0, 1, 0, 1, 'driver 1 goes', 'driver 2 goes', [0, p0, 1], [0, 1]);
+        el(P.svg, 'rect', {x: m.X(0), y: m.Y(p), width: m.X(p) - m.X(0), height: m.Y(0) - m.Y(p), fill: 'var(--fill)', stroke: 'var(--two)', 'stroke-width': 1.5});
+        el(P.svg, 'rect', {x: m.X(0), y: m.Y(1), width: m.X(1) - m.X(0), height: m.Y(0) - m.Y(1), fill: 'none', stroke: '#182632'});
+        const go = even(p) ? 0 : pay(p);
+        const txt = `Each goes with probability ${f3(p)}, so they crash with probability ${f3(p)} × ${f3(p)} = ${f3(p * p)}. Against that, going pays ${f3(go)} and stopping pays 0` + (even(p) ? ': the drivers are indifferent, the equilibrium.' : go > 0 ? ': each driver would rather go.' : ': each driver would rather stop.') + ` At the equilibrium the chance of going is ${f3(p0)} and the crash probability ${f3(p0 * p0)}.`;
+        $('#readout').textContent = txt; P.desc.textContent = 'A unit square with a shaded square in the corner where both go, each side the probability of going. ' + txt;
+      };
+      const vals = stops(0, 1, 200, [p0]);
+      slider('Each driver\'s probability of going', vals, p0, [['The equilibrium', p0]], draw);
+      checks.crash = (even(p0) && p0 * p0 > 0 && f3(p0 * p0) !== '0' && sweep(vals, even, [p0])) ? 'ok' : 'fail';
+    },
+  };
+  const fig = FIGS[q.get('fig')] || FIGS.crash;
+  fig();
+  for (const k in checks) document.body.dataset['check' + k[0].toUpperCase() + k.slice(1)] = checks[k];
+})();
+</script>
+</body>
+</html>

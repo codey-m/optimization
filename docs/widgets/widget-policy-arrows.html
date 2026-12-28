@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set A's action in two processes</title>
+<!--
+  Interactive part (b) of Optimization 3.3 S6 Concept check 4 (m3_3_3_s6_cc1), adopted from the pilot of 2026-12-28
+  (pilot review: answer by doing). Four action choices: in A with two moves left and with one move left, in each of
+  two processes. Each choice can be made on its diagram or with the radio buttons beside it; both set the same
+  answer, so the diagram is never the only route (CORE-24, WP-6). The page holds no keys and shows no action or
+  branch values before submission; getGrade returns {"two1", "one1", "two2", "one2"}, each "try", "wait" or null,
+  plus "gap2", the learner's entry for the second process's Q*_2(A, try) - Q*_2(A, wait) as typed (check review,
+  2026-12-28: the one-move rows follow from the immediate rewards, so four choices alone left four plausible
+  answers), and the OLX grader scores the five together. The learner's numbers arrive in initial_state ({"a", "b", "pb", "g",
+  "w", "c", "r"}); outside the course the same keys in the URL query do it for preview. Text version:
+  practice/drafts/m3_policy_arrows_text.xml. jschannel from lib/jschannel/ (the pinned copy, WP-18).
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--pick:#A31F34;--off:#8a99a3;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:52rem;margin:0 auto;padding:clamp(.8rem,3vw,1.2rem)}
+  p{margin:.35rem 0}
+  .rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(19rem,1fr));gap:.8rem}
+  fieldset{border:1px solid var(--line);border-radius:.7rem;padding:.6rem .8rem;margin:0}
+  legend{font-weight:700;padding:0 .3rem}
+  svg{width:100%;max-width:15rem;height:auto;display:block;margin:.2rem auto}
+  svg .act{cursor:pointer}
+  svg .act path{fill:none;stroke:var(--off);stroke-width:2.5;stroke-dasharray:7 5}
+  svg .act polygon{fill:var(--off)}
+  svg .act.on path{stroke:var(--pick);stroke-width:5;stroke-dasharray:none}
+  svg .act.on polygon{fill:var(--pick)}
+  svg .hit{stroke:transparent;stroke-width:22;fill:none}
+  .choice{display:flex;gap:1.2rem;flex-wrap:wrap}
+  .choice label{display:inline-flex;gap:.4rem;align-items:center;min-height:44px}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .facts{color:var(--mute);font-size:.95rem}
+  .gap{margin-top:.8rem}
+  .gap label{display:block;font-weight:700;margin-bottom:.2rem}
+  .gap input{font:inherit;width:9rem;min-height:44px;padding:.2rem .5rem;border:1px solid var(--mute);border-radius:.4rem}
+  h2{font-size:1.05rem;margin:.9rem 0 .2rem}
+  section+section{border-top:1px solid var(--line);margin-top:.8rem}
+  #preview{font-size:.85rem;color:var(--mute)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <section aria-labelledby="h1">
+  <h2 id="h1">First process</h2>
+  <p class="facts" id="facts1"></p>
+  <div class="rows">
+    <fieldset id="row-two1">
+      <legend>In A with two moves left</legend>
+      <svg viewBox="0 0 340 170" aria-hidden="true"></svg>
+      <div class="choice">
+        <label><input type="radio" name="two1" value="wait"> Wait</label>
+        <label><input type="radio" name="two1" value="try"> Try</label>
+      </div>
+    </fieldset>
+    <fieldset id="row-one1">
+      <legend>In A with one move left, after a try that stayed in A</legend>
+      <svg viewBox="0 0 340 170" aria-hidden="true"></svg>
+      <div class="choice">
+        <label><input type="radio" name="one1" value="wait"> Wait</label>
+        <label><input type="radio" name="one1" value="try"> Try</label>
+      </div>
+    </fieldset>
+  </div>
+  </section>
+  <section aria-labelledby="h2">
+  <h2 id="h2">Second process</h2>
+  <p class="facts" id="facts2"></p>
+  <div class="rows">
+    <fieldset id="row-two2">
+      <legend>In A with two moves left</legend>
+      <svg viewBox="0 0 340 170" aria-hidden="true"></svg>
+      <div class="choice">
+        <label><input type="radio" name="two2" value="wait"> Wait</label>
+        <label><input type="radio" name="two2" value="try"> Try</label>
+      </div>
+    </fieldset>
+    <fieldset id="row-one2">
+      <legend>In A with one move left, after a try that stayed in A</legend>
+      <svg viewBox="0 0 340 170" aria-hidden="true"></svg>
+      <div class="choice">
+        <label><input type="radio" name="one2" value="wait"> Wait</label>
+        <label><input type="radio" name="one2" value="try"> Try</label>
+      </div>
+    </fieldset>
+  </div>
+  <div class="gap">
+    <label for="gap2">With two moves left: Q*<sub>2</sub>(A, try) − Q*<sub>2</sub>(A, wait)</label>
+    <input id="gap2" type="text" inputmode="decimal" autocomplete="off" aria-describedby="gap2-note">
+    <p class="facts" id="gap2-note">How much more trying is worth than waiting in this process; a negative number if waiting is worth more.</p>
+  </div>
+  </section>
+  <p id="status" role="status" aria-live="polite" style="position:absolute;left:-9999px"></p>
+  <p id="preview" hidden></p>
+</main>
+<script src="lib/jschannel/jschannel.js"></script>
+<script>
+var PolicyArrows = (function () {
+  const $ = s => document.querySelector(s), NS = 'http://www.w3.org/2000/svg';
+  const q = new URLSearchParams(location.search);
+  const n = (k, d) => (q.get(k) === null ? d : +q.get(k));
+  let st = {a: n('a', 1), b: n('b', 4), pb: n('pb', 0.5), g: n('g', 0.9), w: n('w', 1), c: n('c', 3), r: n('r', 0.5), two1: null, one1: null, two2: null, one2: null, gap2: null};
+
+  function el(svg, n, a, parent) { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
+  function head(svg, g, x, y, ang) {
+    const h = 11;
+    el(svg, 'polygon', {points: [[x, y], [x - h * Math.cos(ang - 0.45), y - h * Math.sin(ang - 0.45)], [x - h * Math.cos(ang + 0.45), y - h * Math.sin(ang + 0.45)]].map(p => p.join(',')).join(' ')}, g);
+  }
+  /* one diagram: A on the left, B on the right; Wait is a loop on A, Try an arrow to B (a failed try stays in A) */
+  function diagram(row) {
+    const svg = document.querySelector(`#row-${row} svg`); svg.replaceChildren();
+    for (const [cx, name] of [[80, 'A'], [270, 'B']]) {
+      el(svg, 'circle', {cx, cy: 105, r: 34, fill: '#fff', stroke: 'var(--ink)', 'stroke-width': 2});
+      el(svg, 'text', {x: cx, y: 112, 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 700, fill: 'var(--ink)'}).textContent = name;
+    }
+    const acts = {
+      wait: {d: 'M 62 75 C 30 10, 130 10, 98 75', hx: 98, hy: 75, ang: Math.atan2(75 - 40, 98 - 112), lx: 80, ly: 22, text: 'Wait'},
+      try: {d: 'M 114 100 L 232 100', hx: 236, hy: 100, ang: 0, lx: 175, ly: 90, text: 'Try'},
+    };
+    for (const k of ['wait', 'try']) {
+      const A = acts[k], g = el(svg, 'g', {class: 'act' + (st[row] === k ? ' on' : '')});
+      el(svg, 'path', {d: A.d, class: 'hit'}, g);
+      el(svg, 'path', {d: A.d}, g);
+      head(svg, g, A.hx, A.hy, A.ang);
+      el(svg, 'text', {x: A.lx, y: A.ly, 'text-anchor': 'middle', 'font-size': 16, fill: 'var(--ink)'}, g).textContent = A.text;
+      g.addEventListener('click', () => choose(row, k));
+    }
+  }
+  function choose(row, k) {
+    st[row] = k;
+    document.querySelector(`input[name=${row}][value=${k}]`).checked = true;
+    render();
+    $('#status').textContent = `${row.endsWith('1') ? 'First' : 'Second'} process, ${row.startsWith('two') ? 'two moves left' : 'one move left'}: ${k}.`;
+  }
+  function render() {
+    $('#facts1').textContent = `Wait pays ${st.a} and stays in A. Try pays 0 and reaches B with probability ${st.pb}; otherwise it stays in A. In B every action pays ${st.b}. Discount ${st.g} per step.`;
+    $('#facts2').textContent = `Wait pays ${st.w} and stays in A. Try pays ${st.c} and reaches B with probability ${st.r}; otherwise it stays in A. In B every action pays 0. Discount ${st.g} per step. Choose each action on its diagram or with its buttons.`;
+    for (const row of ['two1', 'one1', 'two2', 'one2']) {
+      diagram(row);
+      document.querySelectorAll(`input[name=${row}]`).forEach(r => { r.checked = r.value === st[row]; });
+    }
+    if (document.activeElement !== $('#gap2')) $('#gap2').value = st.gap2 == null ? '' : st.gap2;
+    showPreview();
+  }
+  document.querySelectorAll('input[type=radio]').forEach(r => r.addEventListener('change', () => choose(r.name, r.value)));
+  $('#gap2').addEventListener('input', () => { const v = $('#gap2').value.trim(); st.gap2 = v === '' ? null : v; showPreview(); });
+
+  const answer = () => ({two1: st.two1, one1: st.one1, two2: st.two2, one2: st.one2, gap2: st.gap2});
+  function getGrade() { return JSON.stringify(answer()); }
+  function getState() { return JSON.stringify(st); }
+  function setState() {                       // one argument when called directly, two over jschannel
+    const raw = arguments.length > 1 ? arguments[1] : arguments[0];
+    try { const s = typeof raw === 'string' ? JSON.parse(raw) : raw; if (s && typeof s === 'object') st = Object.assign({}, st, s); } catch (e) { /* keep the current state */ }
+    render();
+  }
+  function showPreview() {
+    if (window.parent !== window) return;
+    const p = $('#preview'); p.hidden = false;
+    p.textContent = `Preview outside the course. On Submit the platform would receive ${getGrade()} and grade it.`;
+  }
+  if (window.parent !== window && window.Channel) {
+    try {
+      const channel = Channel.build({window: window.parent, origin: '*', scope: 'JSInput'});
+      channel.bind('getGrade', getGrade); channel.bind('getState', getState); channel.bind('setState', setState);
+    } catch (e) { /* the platform may call the functions directly instead */ }
+  }
+  render();
+  return {getGrade, getState, setState};
+})();
+</script>
+</body>
+</html>
