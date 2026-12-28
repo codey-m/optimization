@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beat the learning algorithm</title>
+<!--
+  Staged widget, 2026-12-15, first playable. Not wired into any course. Candidate M2-1 (FTL widget) in
+  lab-design/SUPPLEMENTAL_CANDIDATES_REVIEW.md, now sourced from Costis's Online Learning deck
+  (Lecture_05-08 - Online Learning.pptx): slides 5 to 12 (two Boston bridges, loss 1 on a jammed bridge, regret
+  against the best fixed bridge in hindsight, follow the leader with ties to H, the alternating sequence), slide 23
+  (FTL's weakness), slides 30 to 32 (MWU: x_{t+1}(i) proportional to exp(-eta L_t(i)), x_1 uniform; bound
+  Regret_T <= log K / eta + eta T, and eta = sqrt(log K / T) gives 2 sqrt(T log K)).
+  The deck already shows FTL losing on the alternating sequence. The step beyond: the learner is the adversary,
+  builds one sequence that both algorithms face, and compares what they found with the strongest possible
+  sequence at that eta (exact, by dynamic programming over the jam-count gap). The strongest sequence leans on the
+  bound's two terms: for small eta it jams one bridge every day (log K / eta); for larger eta it mixes alternating
+  jams with a run on one bridge, which beats both presets (at eta 0.5, 2.99 against 1.84 for alternate and 1.65 for
+  always H). At T = 30 the bound's eta (0.15) is not the hardest to beat: worst case 4.81 at 0.15
+  against 2.99 at 0.5. Do not claim the bound's eta is optimal.
+  One jam per day, as in the deck's tables. MW plays a mix, so its loss is the expected loss (weight on the
+  jammed bridge). Checks written to <body> (WP-8): data-check-ftl (alternating gives FTL regret 15) and
+  data-check-mw (strongest sequence at eta 0.15 gives 4.81, under the bound 9.12).
+  Page prose is a placeholder until the 2.2 cut (CORE-1).
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--wash:#f4f7f6;--ftl:#A31F34;--mw:#3b5bdb;--jam:#e8590c;--bound:#5c6b75;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:62rem;margin:0 auto;padding:clamp(1rem,4vw,2rem)}
+  h1{font-size:clamp(1.4rem,3vw,1.9rem);line-height:1.2;margin:0 0 .5rem}
+  p{margin:.4rem 0}
+  .prompt{max-width:70ch;color:var(--mute)}
+  .goal{margin:.8rem 0;padding:.6rem .9rem;border-left:4px solid var(--ftl);background:var(--wash)}
+  .controls{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.8rem 0;padding:.6rem .9rem;border:1px solid var(--line);border-radius:.6rem}
+  .controls label{font-weight:700}
+  .controls input[type=range]{flex:1 1 10rem;accent-color:var(--ftl)}
+  .val{font-variant-numeric:tabular-nums;min-width:3em;font-weight:700}
+  button{font:inherit;min-height:44px;padding:.4rem .9rem;border-radius:.45rem;border:1px solid #A31F34;background:#fff;color:#A31F34;cursor:pointer}
+  button.primary{background:#A31F34;color:#fff}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  #scene{border:1px solid var(--line);border-radius:.7rem;padding:.6rem .8rem .8rem;background:#fff}
+  .cap{font-size:.9rem;color:var(--mute);margin:.2rem 0 .4rem}
+  .days{display:grid;grid-template-columns:5.5rem repeat(30,minmax(0,1fr));gap:2px;align-items:stretch}
+  .days .lab{font-size:.8rem;font-weight:700;color:var(--mute);display:flex;align-items:center}
+  .day{min-height:56px;padding:0;border:1px solid var(--line);border-radius:3px;background:#fff;display:grid;grid-template-rows:1fr 1fr;cursor:pointer;color:inherit}
+  .day span{display:block}
+  .day[data-jam=H] span:first-child,.day[data-jam=L] span:last-child{background:var(--jam)}
+  .pick{height:22px;position:relative}
+  .pick i{position:absolute;left:15%;right:15%;border-radius:2px}
+  .ftlp i{background:var(--ftl);height:9px}
+  .mwp{background:#e7ebfb;border-radius:2px}
+  .mwp i{left:0;right:0;bottom:0;background:var(--mw);border-radius:2px}
+  svg{display:block;width:100%;height:auto;margin-top:.6rem}
+  svg text{font:12px system-ui,sans-serif;fill:var(--ink)}
+  table{border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:.6rem}
+  th,td{padding:.25rem .7rem;border-bottom:1px solid var(--line);text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  .key{display:inline-block;width:1.4em;height:.35em;vertical-align:middle;margin-right:.35em;border-radius:2px}
+  .sr{position:absolute;left:-9999px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Beat the learning algorithm</h1>
+  <p class="prompt">Each morning a commuter takes the Harvard Bridge (H) or the Longfellow Bridge (L). You are the traffic: on each of 30 days you jam exactly one bridge, and taking a jammed bridge costs 1. Two commuters face your sequence. Follow the leader takes whichever bridge has been jammed less so far, H on a tie. Multiplicative weights spreads its choice, with weight exp(−η × past jams) on each bridge. Regret is a commuter's total cost minus the cost of the better single bridge in hindsight.</p>
+  <p class="goal">Goal: build the sequence that gives each commuter the largest regret you can. Then reveal the strongest possible sequence for this η and compare.</p>
+
+  <div class="controls">
+    <label for="eta">Learning rate η</label>
+    <input id="eta" type="range" min="0" max="9" step="1" value="3">
+    <span class="val" id="eta-val" aria-hidden="true">0.15</span>
+    <button id="p-alt" type="button">Alternate</button>
+    <button id="p-one" type="button">Always H</button>
+    <button id="p-greedy" type="button">Jam MW's favourite</button>
+    <button id="reveal" class="primary" type="button">Show the strongest sequence against MW</button>
+  </div>
+
+  <div id="scene">
+    <p class="cap">Click a day to move its jam to the other bridge. Orange marks the jammed bridge, H on top.</p>
+    <div class="days" id="days" role="group" aria-label="Jam sequence, 30 days"></div>
+    <svg id="chart" viewBox="0 0 640 250" role="img" aria-labelledby="chart-t">
+      <title id="chart-t">Cumulative regret by day</title>
+    </svg>
+    <p class="cap"><span class="key" style="background:var(--ftl)"></span>Follow the leader <span class="key" style="background:var(--mw);margin-left:1em"></span>Multiplicative weights <span class="key" style="background:var(--bound);height:2px;margin-left:1em"></span>Slide 32 bound at day 30, log 2/η + 30η</p>
+  </div>
+
+  <table aria-label="Regret after 30 days">
+    <thead><tr><th scope="col">Commuter</th><th scope="col">Your sequence</th><th scope="col">Strongest possible</th></tr></thead>
+    <tbody>
+      <tr><td>Follow the leader</td><td id="r-ftl"></td><td id="s-ftl">15.00</td></tr>
+      <tr><td>Multiplicative weights, η = <span id="eta-t"></span></td><td id="r-mw"></td><td id="s-mw">hidden</td></tr>
+    </tbody>
+  </table>
+  <p id="status" class="sr" role="status"></p>
+  <noscript><p>This activity needs JavaScript. With the alternating sequence H, L, H, L, … over 30 days, follow the leader has regret 15 and multiplicative weights at η = 0.15 has regret about 0.6.</p></noscript>
+</main>
+<script>
+(() => {
+  const T = 30, ETAS = [0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1, 2, 5];
+  const $ = s => document.querySelector(s);
+  let seq = Array.from({length: T}, (_, t) => t % 2 ? 'L' : 'H');
+  let shown = false;
+  const eta = () => ETAS[+$('#eta').value];
+  const fmt = x => x.toFixed(2);
+
+  /* weight on H for a jam-count gap d = (jams on H) - (jams on L) */
+  const pH = (e, d) => e === null ? (d <= 0 ? 1 : 0) : 1 / (1 + Math.exp(e * d));
+
+  function play(e, s) {
+    let d = 0, loss = 0; const reg = [], picks = [];
+    for (let t = 0; t < T; t++) {
+      const p = pH(e, d); picks.push(p);
+      loss += s[t] === 'H' ? p : 1 - p;
+      d += s[t] === 'H' ? 1 : -1;
+      reg.push(loss - (t + 1 - Math.abs(d)) / 2);
+    }
+    return {reg, picks};
+  }
+  /* strongest sequence: exact maximum over all 2^30 sequences, by dynamic programming over the gap d */
+  function strongest(e) {
+    let best = new Map([[0, [0, '']]]);
+    for (let t = 0; t < T; t++) {
+      const nb = new Map();
+      for (const [d, [v, s]] of best) {
+        const p = pH(e, d);
+        for (const [j, dd, l] of [['H', d + 1, p], ['L', d - 1, 1 - p]]) {
+          const nv = v + l, cur = nb.get(dd);
+          if (!cur || nv > cur[0] + 1e-12) nb.set(dd, [nv, s + j]);
+        }
+      }
+      best = nb;
+    }
+    let top = [-1, ''];
+    for (const [d, [v, s]] of best) { const r = v - (T - Math.abs(d)) / 2; if (r > top[0]) top = [r, s]; }
+    return top;
+  }
+
+  const days = $('#days');
+  const rows = {jam: [], ftl: [], mw: []};
+  const lab = t => { const e = document.createElement('div'); e.className = 'lab'; e.textContent = t; days.appendChild(e); };
+  lab('Traffic');
+  for (let t = 0; t < T; t++) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'day';
+    b.innerHTML = '<span></span><span></span>';
+    b.addEventListener('click', () => { seq[t] = seq[t] === 'H' ? 'L' : 'H'; draw(); });
+    days.appendChild(b); rows.jam.push(b);
+  }
+  lab('Leader');
+  for (let t = 0; t < T; t++) { const e = document.createElement('div'); e.className = 'pick ftlp'; e.innerHTML = '<i></i>'; e.setAttribute('aria-hidden', 'true'); days.appendChild(e); rows.ftl.push(e); }
+  lab('MW on H');
+  for (let t = 0; t < T; t++) { const e = document.createElement('div'); e.className = 'pick mwp'; e.innerHTML = '<i></i>'; e.setAttribute('aria-hidden', 'true'); days.appendChild(e); rows.mw.push(e); }
+
+  const NS = 'http://www.w3.org/2000/svg', svg = $('#chart');
+  const X0 = 46, X1 = 600, Y0 = 220, Y1 = 14, YMAX = 16;
+  const xs = t => X0 + (X1 - X0) * (t + 1) / T, ys = r => Y0 - (Y0 - Y1) * Math.max(0, Math.min(r, YMAX)) / YMAX;
+  function el(n, a, txt) { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt) e.textContent = txt; svg.appendChild(e); return e; }
+
+  function draw() {
+    const e = eta(), f = play(null, seq), m = play(e, seq), bound = Math.log(2) / e + T * e;
+    $('#eta-val').textContent = $('#eta-t').textContent = String(e);
+    $('#eta').setAttribute('aria-valuetext', 'η = ' + e);
+    seq.forEach((j, t) => {
+      rows.jam[t].dataset.jam = j;
+      rows.jam[t].setAttribute('aria-label', `Day ${t + 1}: jam on ${j === 'H' ? 'Harvard' : 'Longfellow'}. Leader takes ${f.picks[t] ? 'Harvard' : 'Longfellow'}; weights put ${Math.round(100 * m.picks[t])}% on Harvard.`);
+      rows.ftl[t].firstChild.style.top = f.picks[t] ? '2px' : '11px';
+      rows.mw[t].firstChild.style.height = (100 * m.picks[t]) + '%';
+    });
+    svg.querySelectorAll(':not(title)').forEach(n => n.remove());
+    for (let r = 0; r <= YMAX; r += 4) { el('line', {x1: X0, x2: X1, y1: ys(r), y2: ys(r), stroke: '#e3e8eb'}); el('text', {x: X0 - 8, y: ys(r) + 4, 'text-anchor': 'end'}, String(r)); }
+    el('text', {x: (X0 + X1) / 2, y: 246, 'text-anchor': 'middle'}, 'day');
+    for (const t of [0, 9, 19, 29]) el('text', {x: xs(t), y: Y0 + 14, 'text-anchor': 'middle'}, String(t + 1));
+    if (bound <= YMAX) { el('line', {x1: X0, x2: X1, y1: ys(bound), y2: ys(bound), stroke: 'var(--bound)', 'stroke-dasharray': '6 4', 'stroke-width': 1.5}); el('text', {x: X1, y: ys(bound) - 5, 'text-anchor': 'end', fill: 'var(--bound)'}, 'bound ' + fmt(bound)); }
+    else el('text', {x: X1, y: Y1 + 4, 'text-anchor': 'end', fill: 'var(--bound)'}, 'bound ' + fmt(bound) + ', above the chart');
+    const path = (r, c, w) => el('polyline', {points: [[X0, Y0], ...r.map((v, t) => [xs(t), ys(v)])].map(p => p.join(',')).join(' '), fill: 'none', stroke: c, 'stroke-width': w, 'stroke-linejoin': 'round'});
+    path(f.reg, 'var(--ftl)', 3); path(m.reg, 'var(--mw)', 3);
+    const rf = f.reg[T - 1], rm = m.reg[T - 1];
+    $('#r-ftl').textContent = fmt(rf); $('#r-mw').textContent = fmt(rm);
+    $('#s-mw').textContent = shown ? fmt(strongest(e)[0]) : 'hidden';
+    $('#status').textContent = `After 30 days: follow the leader regret ${fmt(rf)}, multiplicative weights regret ${fmt(rm)} at η ${e}. Bound ${fmt(bound)}.`;
+  }
+
+  $('#eta').addEventListener('input', () => { shown = false; draw(); });
+  $('#p-alt').addEventListener('click', () => { seq = seq.map((_, t) => t % 2 ? 'L' : 'H'); draw(); });
+  $('#p-one').addEventListener('click', () => { seq = seq.map(() => 'H'); draw(); });
+  $('#p-greedy').addEventListener('click', () => { const e = eta(); let d = 0; seq = seq.map(() => { const j = pH(e, d) >= 0.5 ? 'H' : 'L'; d += j === 'H' ? 1 : -1; return j; }); draw(); });
+  $('#reveal').addEventListener('click', () => { const [, s] = strongest(eta()); seq = s.split(''); shown = true; draw(); });
+
+  /* checks (WP-8) */
+  const alt = Array.from({length: T}, (_, t) => t % 2 ? 'L' : 'H');
+  document.body.dataset.checkFtl = Math.abs(play(null, alt).reg[T - 1] - 15) < 1e-9 ? 'ok' : 'fail';
+  const s15 = strongest(0.15)[0];
+  document.body.dataset.checkMw = Math.abs(s15 - 4.81) < 0.01 && s15 < Math.log(2) / 0.15 + 4.5 ? 'ok' : 'fail';
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What can you learn from one choice?</title>
+<!--
+  Staged widget, 2026-12-15, first playable. Not wired into any course. Candidate M2-2's setting, Module 2 Unit 2
+  (bandit feedback), on the same two Boston bridges as widget-beat-the-learner.html.
+  Source: Costis's Online Learning deck, slide 36 (full information: the whole loss vector is seen after choosing),
+  slide 40 (bandit feedback: ONLY the realized loss is seen), slide 42 ("can't run FTRL/Hedge": MWU's next weights
+  need the whole loss vector). Slide 43's propensity-weighting estimator and EXP3 (slides 44 to 54) are left to the
+  lecture and the computational work: this page only makes the missing information visible.
+  One fixed traffic pattern, each bridge jammed or clear on its own (5 days jam both, 7 jam neither), so the untaken
+  bridge cannot be inferred from the taken one (an exactly-one-jammed pattern would give it away; review 2026-12-16).
+  Longfellow is the better bridge for days 1 to 12 (8 against 4 jams), Harvard for days 13 to 30 (5 against 11); over
+  all 30 days Harvard is jammed 13 times and Longfellow 15. The same choices fill both views, so cost and regret are
+  identical in both; only what the commuter learns differs. "Let multiplicative weights choose" samples from MW's
+  mix (eta 0.3, fixed seed) using the full-information view; the bandit view shows the same days with the untaken
+  bridge covered, and states which past outcomes MW's update would need.
+  Check written to <body>: data-check-pattern (30 days, 13 and 15 jams, both and neither days present).
+  Page prose is a placeholder until the 2.3 cut (CORE-1).
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--wash:#f4f7f6;--jam:#e8590c;--clear:#d9efe2;--hid:#9aa6ae;--mw:#3b5bdb;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:62rem;margin:0 auto;padding:clamp(1rem,4vw,2rem)}
+  h1{font-size:clamp(1.4rem,3vw,1.9rem);line-height:1.2;margin:0 0 .5rem}
+  p{margin:.4rem 0}
+  .prompt{max-width:70ch;color:var(--mute)}
+  .controls{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.8rem 0;padding:.6rem .9rem;border:1px solid var(--line);border-radius:.6rem}
+  .controls .day{font-weight:700;font-variant-numeric:tabular-nums;margin-right:.4rem}
+  button{font:inherit;min-height:44px;padding:.4rem .9rem;border-radius:.45rem;border:1px solid #A31F34;background:#fff;color:#A31F34;cursor:pointer}
+  button.primary{background:#A31F34;color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  #views{display:grid;gap:.8rem}
+  .view{border:1px solid var(--line);border-radius:.7rem;padding:.6rem .8rem;background:#fff}
+  .view h2{font-size:1rem;margin:0 0 .4rem}
+  .view h2 small{font-weight:400;color:var(--mute);margin-left:.4rem}
+  .grid{display:grid;grid-template-columns:2rem repeat(30,minmax(0,1fr));gap:2px}
+  .grid b{font-size:.85rem;display:flex;align-items:center}
+  .c{height:24px;border-radius:3px;background:#f1f3f4;position:relative}
+  .c.jam{background:var(--jam)}
+  .c.ok{background:var(--clear)}
+  .c.hid{background:repeating-linear-gradient(45deg,#c9d0d5 0 3px,#eef1f3 3px 6px)}
+  .c.took::after{content:'';position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--ink)}
+  .know{display:flex;flex-wrap:wrap;gap:.3rem 1.4rem;margin-top:.5rem;font-variant-numeric:tabular-nums;font-size:.95rem}
+  .know .mw{color:var(--mw);font-weight:600}
+  .end{margin-top:.8rem;padding:.6rem .9rem;border-left:4px solid #A31F34;background:var(--wash)}
+  .key{display:inline-block;width:1em;height:1em;vertical-align:-2px;border-radius:2px;margin:0 .3em 0 .9em}
+  .sr{position:absolute;left:-9999px}
+</style>
+</head>
+<body>
+<main>
+  <h1>What can you learn from one choice?</h1>
+  <p class="prompt">The same two bridges, but now you are the commuter. The traffic over the next 30 days is already fixed, and on any day either bridge, both or neither may be jammed. You choose a bridge each morning. Both views below record the same choices. With full information you learn afterwards whether each bridge was jammed. With bandit feedback you learn only about the bridge you took.</p>
+
+  <div class="controls">
+    <span class="day" id="day">Day 1</span>
+    <button id="take-h" class="primary" type="button">Take Harvard</button>
+    <button id="take-l" class="primary" type="button">Take Longfellow</button>
+    <button id="undo" type="button">Undo</button>
+    <button id="auto" type="button">Let multiplicative weights choose</button>
+    <button id="reset" type="button">Start over</button>
+  </div>
+
+  <div id="views">
+    <section class="view" aria-labelledby="v1"><h2 id="v1">Full information<small>both bridges are revealed each day</small></h2>
+      <div class="grid" id="g-full" aria-hidden="true"></div>
+      <div class="know" id="k-full"></div></section>
+    <section class="view" aria-labelledby="v2"><h2 id="v2">Bandit feedback<small>only the bridge you took is revealed</small></h2>
+      <div class="grid" id="g-band" aria-hidden="true"></div>
+      <div class="know" id="k-band"></div></section>
+  </div>
+  <p class="cap" style="font-size:.9rem;color:var(--mute)"><span class="key" style="background:var(--jam);margin-left:0"></span>jammed<span class="key" style="background:var(--clear)"></span>clear<span class="key" style="background:repeating-linear-gradient(45deg,#c9d0d5 0 3px,#eef1f3 3px 6px)"></span>not seen<span class="key" style="background:none;text-align:center">●</span>your bridge</p>
+  <p class="end" id="end" hidden></p>
+  <p id="status" class="sr" role="status"></p>
+  <noscript><p>This activity needs JavaScript. Over the 30 fixed days Harvard is jammed 13 times and Longfellow 15 times; Longfellow is the better bridge for the first 12 days and Harvard after that.</p></noscript>
+</main>
+<script>
+(() => {
+  const T = 30, ETA = 0.3;
+  /* each bridge's jams, day by day (1 = jammed): Longfellow better on days 1 to 12, Harvard better on days 13 to 30 */
+  const JAMMED = {H: '110111101100' + '001000010001001001', L: '010001010001' + '111001101001101110'};
+  const jammed = (b, t) => JAMMED[b][t] === '1';
+  const $ = s => document.querySelector(s);
+  const NAME = {H: 'Harvard', L: 'Longfellow'};
+  let picks = [];
+
+  const cells = {};
+  for (const g of ['full', 'band']) {
+    const el = $('#g-' + g); cells[g] = {H: [], L: []};
+    for (const b of ['H', 'L']) {
+      const lab = document.createElement('b'); lab.textContent = b; el.appendChild(lab);
+      for (let t = 0; t < T; t++) { const c = document.createElement('div'); c.className = 'c'; el.appendChild(c); cells[g][b].push(c); }
+    }
+  }
+  /* seeded generator so "Let multiplicative weights choose" always gives the same run */
+  function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
+
+  function mwWeightH(t) { let jH = 0, jL = 0; for (let s = 0; s < t; s++) { if (jammed('H', s)) jH++; if (jammed('L', s)) jL++; } return 1 / (1 + Math.exp(ETA * (jH - jL))); }
+
+  function draw() {
+    const n = picks.length;
+    for (const g of ['full', 'band']) for (const b of ['H', 'L']) cells[g][b].forEach((c, t) => {
+      let cls = 'c';
+      if (t < n) {
+        const seen = g === 'full' || picks[t] === b;
+        cls += seen ? (jammed(b, t) ? ' jam' : ' ok') : ' hid';
+        if (picks[t] === b) cls += ' took';
+      }
+      c.className = cls;
+    });
+    let seenF = {H: 0, L: 0}, jamF = {H: 0, L: 0}, seenB = {H: 0, L: 0}, jamB = {H: 0, L: 0};
+    for (let t = 0; t < n; t++) for (const b of ['H', 'L']) {
+      seenF[b]++; if (jammed(b, t)) jamF[b]++;
+      if (picks[t] === b) { seenB[b]++; if (jammed(b, t)) jamB[b]++; }
+    }
+    const w = Math.round(100 * mwWeightH(n));
+    $('#k-full').innerHTML = `<span>Harvard: jammed ${jamF.H} of ${seenF.H} days seen</span><span>Longfellow: jammed ${jamF.L} of ${seenF.L} days seen</span><span class="mw">Weights' next mix: ${w}% Harvard, ${100 - w}% Longfellow</span>`;
+    const miss = n - seenB.H, missL = n - seenB.L;
+    $('#k-band').innerHTML = `<span>Harvard: jammed ${jamB.H} of ${seenB.H} days seen</span><span>Longfellow: jammed ${jamB.L} of ${seenB.L} days seen</span><span class="mw">Weights' next mix: cannot be computed; it needs ${miss} day${miss === 1 ? '' : 's'} of Harvard and ${missL} day${missL === 1 ? '' : 's'} of Longfellow you never saw</span>`;
+    $('#day').textContent = n < T ? `Day ${n + 1} of 30` : 'All 30 days';
+    $('#take-h').disabled = $('#take-l').disabled = n >= T; $('#undo').disabled = n === 0;
+    const end = $('#end');
+    if (n >= T) {
+      let cost = 0; picks.forEach((p, t) => { if (jammed(p, t)) cost++; });
+      const best = Math.min(jamF.H, jamF.L);
+      end.hidden = false;
+      end.textContent = `Your cost: ${cost} jams in both views. The better single bridge, Harvard, was jammed ${best} times, so your regret is ${cost - best}. Same choices, same cost: the views differ only in what you could have learned. With bandit feedback you saw ${seenB.H} of Harvard's 30 days and ${seenB.L} of Longfellow's.`;
+    } else end.hidden = true;
+    if (n) { const t = n - 1, p = picks[t]; const o = p === 'H' ? 'L' : 'H'; $('#status').textContent = `Day ${n}: you took ${NAME[p]}, which was ${jammed(p, t) ? 'jammed' : 'clear'}. Full information also shows ${NAME[o]} was ${jammed(o, t) ? 'jammed' : 'clear'}; bandit feedback does not.`; }
+  }
+  $('#take-h').addEventListener('click', () => { if (picks.length < T) { picks.push('H'); draw(); } });
+  $('#take-l').addEventListener('click', () => { if (picks.length < T) { picks.push('L'); draw(); } });
+  $('#undo').addEventListener('click', () => { picks.pop(); draw(); });
+  $('#reset').addEventListener('click', () => { picks = []; draw(); });
+  $('#auto').addEventListener('click', () => { const r = rng(7); picks = []; for (let t = 0; t < T; t++) picks.push(r() < mwWeightH(t) ? 'H' : 'L'); draw(); });
+
+  const count = b => [...JAMMED[b]].filter(c => c === '1').length;
+  const days = f => Array.from({length: T}, (_, t) => t).filter(f).length;
+  document.body.dataset.checkPattern = JAMMED.H.length === T && JAMMED.L.length === T && count('H') === 13 && count('L') === 15 &&
+    days(t => jammed('H', t) && jammed('L', t)) === 5 && days(t => !jammed('H', t) && !jammed('L', t)) === 7 ? 'ok' : 'fail';
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How strong a magnet?</title>
+<!--
+  Staged widget, 2026-12-15. Not wired into any course (M4-5 in lab-design/SUPPLEMENTAL_CANDIDATES_REVIEW.md).
+  Source: 4.4 deck (deep_rl.pptx) slides 23 to 25: matching pennies U = [[1,-1],[-1,1]], exact gradients, simultaneous
+  updates from p1 = 0.80, q1 = 0.35, step size 0.10; the KL magnet toward a fixed reference policy; slide 24's note that
+  a fixed alpha gives a regularized equilibrium and that alpha is often reduced over time. The lecture's own demo shows
+  cycling and one fixed alpha; this page asks the next question: which alpha, within a round budget. Too weak and play
+  still cycles; too strong and it settles far from the original equilibrium. Staging alpha is allowed but buys little at
+  this step size (best staged 0.064 against best fixed 0.091, worst gap over the final run), so the page does not claim it.
+  Update (magnetic mirror descent, KL mirror map): x' proportional to (x * rho^(eta*alpha) * exp(eta*g))^(1/(1+eta*alpha)),
+  g = U q for the row player (maximizes) and -U^T p for the column player (minimizes).
+  Gap = |2 p1 - 1| + |2 q1 - 1|, as on slide 23.
+  Score: the worst gap over the final run of 250 rounds, so the spiral's phase cannot decide it.
+  Checks written to <body> (WP-8): data-check-ends (alpha 0, 0.04 and every value from 0.15 up miss the target when held)
+  and data-check-some (at least one held value meets it). Page prose waits for the 4.4 cut (CORE-1).
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--wash:#f4f7f6;--accent:#35584F;--run:#7a3e8e;--ref:#9a3d08;--nash:#1f7a4d;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:62rem;margin:0 auto;padding:clamp(1rem,4vw,2rem)}
+  h1{font-size:clamp(1.4rem,3vw,1.9rem);line-height:1.2;margin:0 0 .5rem}
+  p{margin:.4rem 0}
+  .prompt{max-width:70ch;color:var(--mute)}
+  .goal{margin:.8rem 0;padding:.6rem .9rem;border-left:4px solid var(--accent);background:var(--wash)}
+  fieldset{border:1px solid var(--line);border-radius:.6rem;margin:.8rem 0;padding:.6rem .9rem}
+  legend{font-weight:700;padding:0 .3rem}
+  fieldset label{display:flex;gap:.5rem;align-items:center;min-height:44px}
+  .views{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:1rem;margin-top:.8rem}
+  figure{margin:0;border:1px solid var(--line);border-radius:.7rem;padding:.5rem .6rem .6rem}
+  figcaption{font-size:.9rem;color:var(--mute)}
+  svg{display:block;width:100%;height:auto}
+  svg text{font:12px system-ui,sans-serif;fill:var(--ink)}
+  .controls{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.8rem 0;padding:.6rem .9rem;border:1px solid var(--line);border-radius:.6rem}
+  .controls label{font-weight:700}
+  .controls input[type=range]{flex:1 1 12rem;accent-color:var(--accent)}
+  .val{font-variant-numeric:tabular-nums;min-width:3.5em;font-weight:700}
+  button{font:inherit;min-height:44px;padding:.4rem 1rem;border-radius:.45rem;border:1px solid #A31F34;background:#fff;color:#A31F34;cursor:pointer}
+  button.primary{background:#A31F34;color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .readout{font-variant-numeric:tabular-nums}
+  .verdict{font-weight:700}
+  table{border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:.4rem}
+  th,td{padding:.25rem .7rem;border-bottom:1px solid var(--line);text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  .sr{position:absolute;left:-9999px}
+  [hidden]{display:none!important}
+  @media (max-width:44rem){.views{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>How strong a magnet?</h1>
+  <p class="prompt">Matching pennies with exact gradients and simultaneous updates, step size η = 0.10, starting from p₁ = 0.80 and q₁ = 0.35. The KL term pulls each player toward a fixed reference policy ρ, the magnet, which here favours p₁ = 0.8 and q₁ = 0.3. You play 2,000 rounds in eight runs of 250, and you may set the KL weight α before each run.</p>
+  <p class="goal">Goal: keep the original-game Nash gap below 0.10 for the whole final run, rounds 1,751 to 2,000.</p>
+
+  <fieldset id="predict">
+    <legend>Before you run: suppose a weak magnet, α = 0.04, is held for all 2,000 rounds. What is the largest gap in the final run?</legend>
+    <label><input type="radio" name="guess" value="low"> Below 0.10</label>
+    <label><input type="radio" name="guess" value="mid"> Between 0.10 and 0.20</label>
+    <label><input type="radio" name="guess" value="high"> Above 0.20</label>
+  </fieldset>
+
+  <div class="controls">
+    <label for="alpha">KL weight α</label>
+    <input id="alpha" type="range" min="0" max="14" step="1" value="0" aria-describedby="status">
+    <span class="val" id="alpha-val" aria-hidden="true">0.00</span>
+    <button id="run" class="primary" type="button" disabled>Run 250 rounds</button>
+    <button id="reset" type="button">Start over</button>
+  </div>
+  <p class="readout" id="readout"></p>
+  <p class="verdict" id="verdict" role="status"></p>
+  <p id="status" class="sr" role="status"></p>
+
+  <div class="views">
+    <figure>
+      <svg id="square" viewBox="0 0 300 300" role="img" aria-labelledby="square-label"></svg>
+      <figcaption>Strategy trajectory. The green cross is the original Nash equilibrium (½, ½). The diamond is the magnet. The ring marks where the current α would hold play: its regularized equilibrium.<span id="square-label" class="sr"></span></figcaption>
+    </figure>
+    <figure>
+      <svg id="chart" viewBox="0 0 420 300" role="img" aria-labelledby="chart-label"></svg>
+      <figcaption>Original-game Nash gap by round, log scale, with the target line at 0.10.<span id="chart-label" class="sr"></span></figcaption>
+    </figure>
+  </div>
+
+  <details id="runs-box">
+    <summary>Your runs as a table</summary>
+    <table><thead><tr><th scope="col">Run</th><th scope="col">Rounds</th><th scope="col">α</th><th scope="col">Gap at the end</th></tr></thead><tbody id="runs"></tbody></table>
+  </details>
+  <noscript><p>This activity needs JavaScript. With a round budget, a strong magnet settles play quickly but far from the original equilibrium, and too weak a magnet leaves play cycling. The closest finish comes from a weight just strong enough to stop the cycling.</p></noscript>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const ETA = 0.1, RUN = 250, RUNS = 8, TARGET = 0.1, REF_A = 0.04, P0 = 0.8, Q0 = 0.35, RHO1 = [0.8, 0.2], RHO2 = [0.3, 0.7];
+const ALPHAS = [0, 0.02, 0.04, 0.05, 0.06, 0.07, 0.08, 0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5];
+const gap = (p, q) => Math.abs(2 * p - 1) + Math.abs(2 * q - 1);
+
+// One simultaneous magnetic-mirror-descent step on matching pennies. p, q: probability of each player's first action.
+function step(p, q, a, eta = ETA) {
+  const gp = 2 * q - 1, gq = 2 * p - 1, c = 1 / (1 + eta * a);
+  const x0 = Math.pow(p * Math.pow(RHO1[0], eta * a) * Math.exp(eta * gp), c);
+  const x1 = Math.pow((1 - p) * Math.pow(RHO1[1], eta * a) * Math.exp(-eta * gp), c);
+  const y0 = Math.pow(q * Math.pow(RHO2[0], eta * a) * Math.exp(-eta * gq), c);
+  const y1 = Math.pow((1 - q) * Math.pow(RHO2[1], eta * a) * Math.exp(eta * gq), c);
+  return [x0 / (x0 + x1), y0 / (y0 + y1)];
+}
+// The whole budget under a schedule of one alpha per run: the end point and the gap after every round.
+function play(schedule) {
+  let p = P0, q = Q0; const path = [[p, q]], gaps = [gap(p, q)];
+  for (const a of schedule) for (let i = 0; i < RUN; i++) { [p, q] = step(p, q, a); path.push([p, q]); gaps.push(gap(p, q)); }
+  return {path, gaps};
+}
+// The regularized equilibrium for alpha > 0: iterate with a small step until it stops moving.
+const regCache = new Map();
+function regEq(a) {
+  if (a <= 0) return null;
+  if (regCache.has(a)) return regCache.get(a);
+  let p = 0.5, q = 0.5;
+  for (let i = 0; i < 400000; i++) {
+    const [np, nq] = step(p, q, a, 0.01);
+    const moved = Math.abs(np - p) + Math.abs(nq - q); p = np; q = nq;
+    if (moved < 1e-13) break;
+  }
+  regCache.set(a, [p, q]); return [p, q];
+}
+
+// The score: the worst gap over the final run.
+const score = g => Math.max(...g.slice(-RUN));
+// WP-8: the page's claims, by brute force over the slider's values.
+{
+  const held = Object.fromEntries(ALPHAS.map(a => [a, score(play(Array(RUNS).fill(a)).gaps)]));
+  const misses = [0, 0.04, ...ALPHAS.filter(a => a >= 0.15)].every(a => held[a] >= TARGET);
+  document.body.dataset.checkEnds = misses ? "ok" : "FAIL";
+  document.body.dataset.checkSome = ALPHAS.some(a => held[a] < TARGET) ? "ok" : "FAIL";
+}
+const REF = play(Array(RUNS).fill(REF_A));   // the prediction's case, revealed after the budget is spent
+
+/* ---------- Drawing ---------- */
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent, text) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text != null) n.textContent = text;
+  parent.appendChild(n); return n;
+}
+const sq = $("square"), ch = $("chart");
+const SX = v => 34 + v * 250, SY = v => 266 - v * 250;
+const CX = r => 48 + r / (RUN * RUNS) * 356, LOG0 = -3, LOG1 = Math.log10(2);
+const CY = g => { const l = Math.log10(Math.max(g, 1e-3)); return 270 - (l - LOG0) / (LOG1 - LOG0) * 250; };
+
+function frame() {
+  sq.replaceChildren(); ch.replaceChildren();
+  el("rect", {x: SX(0), y: SY(1), width: 250, height: 250, fill: "#f4f7f6", stroke: "#c5d0d6"}, sq);
+  for (const v of [0, 0.5, 1]) {
+    el("text", {x: SX(v), y: 284, "text-anchor": "middle"}, sq, String(v));
+    el("text", {x: 26, y: SY(v) + 4, "text-anchor": "end"}, sq, String(v));
+  }
+  el("text", {x: SX(1) + 4, y: 284}, sq, "p₁");
+  el("text", {x: 8, y: SY(1) - 8}, sq, "q₁");
+  el("path", {d: `M${SX(.5) - 7},${SY(.5)}h14M${SX(.5)},${SY(.5) - 7}v14`, stroke: "var(--nash)", "stroke-width": 2.5}, sq);
+  el("path", {d: `M${SX(RHO1[0])},${SY(RHO2[0]) - 7}l7,7l-7,7l-7,-7z`, fill: "#fff", stroke: "var(--ink)", "stroke-width": 1.5}, sq);
+  for (const g of [1e-3, 1e-2, 1e-1, 1]) {
+    el("line", {x1: 48, x2: 404, y1: CY(g), y2: CY(g), stroke: "#e2e8eb"}, ch);
+    el("text", {x: 42, y: CY(g) + 4, "text-anchor": "end"}, ch, g >= 1 ? "1" : String(g));
+  }
+  el("line", {x1: 48, x2: 404, y1: CY(TARGET), y2: CY(TARGET), stroke: "var(--nash)", "stroke-dasharray": "6 4", "stroke-width": 1.5}, ch);
+  el("text", {x: 404, y: CY(TARGET) - 5, "text-anchor": "end", fill: "var(--nash)"}, ch, "target 0.10");
+  for (let r = 0; r <= RUNS; r += 2) el("text", {x: CX(r * RUN), y: 288, "text-anchor": "middle"}, ch, String(r * RUN));
+  el("line", {x1: 48, x2: 48, y1: 20, y2: 270, stroke: "#9aa8b1"}, ch);
+}
+const line = (pts, x, y) => pts.map((v, i) => `${i ? "L" : "M"}${x(v, i).toFixed(1)},${y(v, i).toFixed(1)}`).join("");
+
+/* ---------- State ---------- */
+let schedule = [], path = [[P0, Q0]], gaps = [gap(P0, Q0)];
+const alpha = () => ALPHAS[+$("alpha").value];
+
+function draw() {
+  frame();
+  // trajectory: one polyline per run, alternating shades, so each alpha's stretch can be told apart
+  for (let k = 0; k < schedule.length; k++) {
+    const seg = path.slice(k * RUN, (k + 1) * RUN + 1);
+    el("path", {d: line(seg, v => SX(v[0]), v => SY(v[1])), fill: "none", stroke: "var(--run)", "stroke-width": 1.4, opacity: k % 2 ? 0.55 : 1}, sq);
+  }
+  const [p, q] = path.at(-1);
+  el("circle", {cx: SX(p), cy: SY(q), r: 4.5, fill: "var(--run)"}, sq);
+  const eq = regEq(alpha());
+  if (eq) el("circle", {cx: SX(eq[0]), cy: SY(eq[1]), r: 7, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5}, sq);
+  if (schedule.length === RUNS) el("path", {d: line(REF.gaps, (g, i) => CX(i), g => CY(g)), fill: "none", stroke: "var(--ref)", "stroke-width": 1.4, "stroke-dasharray": "3 3"}, ch);
+  el("path", {d: line(gaps, (g, i) => CX(i), g => CY(g)), fill: "none", stroke: "var(--run)", "stroke-width": 1.6}, ch);
+
+  const done = schedule.length, g = gaps.at(-1), a = alpha();
+  $("alpha-val").textContent = a.toFixed(2);
+  $("alpha").setAttribute("aria-valuetext", a.toFixed(2));
+  $("readout").textContent = `Round ${done * RUN} of ${RUN * RUNS}. Gap now ${g.toFixed(3)}. ` +
+    (eq ? `With α = ${a.toFixed(2)} the regularized equilibrium is at p₁ = ${eq[0].toFixed(3)}, q₁ = ${eq[1].toFixed(3)}, gap ${gap(...eq).toFixed(3)}.` : "With α = 0 there is no magnet.");
+  $("run").disabled = done === RUNS || !document.querySelector("[name=guess]:checked");
+  $("square-label").textContent = `Play is at p₁ ${p.toFixed(3)}, q₁ ${q.toFixed(3)} after ${done * RUN} rounds.`;
+  $("chart-label").textContent = `Gap by round: now ${g.toFixed(3)}` + (done === RUNS ? `; holding α = 0.04 throughout, the final run's largest gap is ${score(REF.gaps).toFixed(3)}.` : ".");
+  $("runs").replaceChildren(...schedule.map((s, k) => {
+    const tr = document.createElement("tr");
+    for (const t of [k + 1, `${k * RUN + 1} to ${(k + 1) * RUN}`, s.toFixed(2), gaps[(k + 1) * RUN].toFixed(3)]) { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); }
+    return tr;
+  }));
+  if (done === RUNS) {
+    const guess = document.querySelector("[name=guess]:checked").value, ref = score(REF.gaps), mine = score(gaps);
+    const refBand = ref < TARGET ? "low" : ref < 0.2 ? "mid" : "high";
+    $("verdict").textContent = `Largest gap in your final run: ${mine.toFixed(3)}, ${mine < TARGET ? "within" : "above"} the target.` +
+      ` The dashed line holds α = 0.04 throughout; its final run reaches ${ref.toFixed(3)}` + (guess === refBand ? ", as you predicted." : ", not where you predicted.");
+  } else $("verdict").textContent = "";
+}
+
+function runOnce() {
+  if (schedule.length === RUNS) return;
+  const a = alpha(); let [p, q] = path.at(-1);
+  for (let i = 0; i < RUN; i++) { [p, q] = step(p, q, a); path.push([p, q]); gaps.push(gap(p, q)); }
+  schedule.push(a); draw();
+  $("status").textContent = `Run ${schedule.length} with α ${a.toFixed(2)}: gap ${gaps.at(-1).toFixed(3)}.`;
+}
+function reset() { schedule = []; path = [[P0, Q0]]; gaps = [gap(P0, Q0)]; $("status").textContent = "Started over at round 0."; draw(); }
+
+$("alpha").addEventListener("input", draw);
+$("run").addEventListener("click", runOnce);
+$("reset").addEventListener("click", reset);
+for (const r of document.querySelectorAll("[name=guess]")) r.addEventListener("change", draw);
+draw();
+}
+</script>
+</body>
+</html>

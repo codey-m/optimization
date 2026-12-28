@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rush Hour · Ace’s traffic desk</title>
+<style>
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; color:#172f44; background:#f8f5ed; font:16px/1.4 system-ui,sans-serif }
+main { max-width:900px; padding:clamp(12px,2vw,22px); margin:auto }
+header,.row,.actions,.stats { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap }
+h1,h2,p { margin:0 }
+h1 { font:italic 1000 clamp(28px,5vw,45px)/1 system-ui; letter-spacing:-.055em }
+h2 { font-size:1.15rem }
+header img { width:60px; height:60px }
+.brand { display:flex; align-items:center; gap:8px }
+small { font-weight:700; font-size:.8rem }
+button,select { background:white; font:inherit; font-weight:700; color:inherit; border:1.5px solid #526675; border-radius:10px; padding:.5rem .8rem; min-height:44px; cursor:pointer }
+button:hover:enabled,select:hover { background:#e7f3fa }
+button:disabled { background:#eeeae0; color:#6a6b6b; cursor:default }
+button.primary { background:#a31f34; color:white; border-color:#821b2b; box-shadow:0 3px #641a29 }
+button.primary:hover:enabled { background:#80142a }
+:focus-visible { outline:3px solid #005cc6; outline-offset:3px }
+#mission { font-size:1.08rem; margin:12px 0 14px }
+.map { position:relative; aspect-ratio: 820 / 298; isolation:isolate; border-radius:18px; overflow:hidden; background:#82ccdb; border:2px solid #203d4b }
+canvas { width:100%; height:100%; position:absolute; inset:0 }
+.sign { position:absolute; top:5%; transform:translateX(-50%); background:#17374a; color:#fff; padding:3px 10px; border:2px solid white; border-radius:7px; text-align:center; font-size:clamp(12px,1.65vw,15px); box-shadow:0 2px 4px #18394740 }
+.sign span { display:block; font-size:.85em }
+#car,#scoutCar { position:absolute; width:8%; transform:translate(-50%,-50%); filter:drop-shadow(0 3px 2px #193a5077); z-index:2 }
+#day { position:absolute; top:6%; left:50%; transform:translateX(-50%); color:#19364a; background:#fff4c8; border:1px solid #19364a; border-radius:30px; font-weight:800; padding:3px 10px; white-space:nowrap }
+#rule { margin:8px 0 11px; font-size:.93rem }
+.feedback { display:flex; gap:12px; align-items:center; padding:11px 14px; background:#16374b; color:white; border-radius:12px; min-height:84px }
+.feedback img { width:55px; height:55px }
+#headline { color:#ffe194; font-weight:850 }
+#reason { font-size:.94rem }
+.desk { background:#fff; padding:14px; border:1px solid #c6d1d2; border-radius:15px; margin:12px 0 }
+#days { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:7px; margin:10px 0 }
+.slot { border:2px solid #d7dfe1; border-radius:11px; padding:4px; text-align:center }
+.slot.active { border-color:#153c55; background:#e7f4fc }
+.slot button { display:block; width:100%; padding:.3rem 0; min-height:40px; border-radius:7px }
+.slot .inspect { background:transparent; border:0; font-size:.91rem }
+.slot .jam { color:#fff; background:#315c7f; font-size:1.05rem }
+.slot .jam.long { background:#655392 }
+.slot .jam:hover:enabled { background:#17374a }
+.slot .changed { box-shadow:0 0 0 3px #ffc248 }
+.slot .jam:disabled { background:#e8e7e1; color:#344555 }
+.outcome { font-weight:750; font-size:.86rem; display:block; padding:5px 0 1px }
+.hit { color:#96213b }
+.clear { color:#00674f }
+#hint,#compare { font-size:.9rem; margin-top:7px }
+.stats { margin:12px 0; padding:0 8px; gap:6px }
+.stats span { display:block; font-weight:650; font-size:.86rem }
+.stats strong { font-size:1.6rem; font-variant-numeric:tabular-nums }
+#compare { min-height:1.45em }
+#goal { font-weight:750; font-size:.9rem }
+@media(max-width:610px) {
+ .map { aspect-ratio: 2/1 }
+ .sign { padding:2px 5px }
+ #day { font-size:12px; padding:2px 6px }
+ #days { gap:3px }
+ .desk { padding:8px }
+ .slot { padding:2px }
+ .slot .inspect,.outcome { font-size:.74rem }
+ .feedback img { width:40px; height:40px }
+ .feedback { padding:10px; gap:7px }
+ .stats span { font-size:.77rem }
+ .brand img { width:44px; height:44px }
+ .actions button { padding:.45rem .65rem }
+}
+#sceneNav { justify-content:flex-start; margin:10px 0 }
+#sceneNav a { color:#17374a; padding:5px 8px }
+#sceneNav [aria-current] { font-weight:800 }
+#laterControls { justify-content:flex-start; margin:10px 0 }
+#laterSummary,#longRun { margin-top:8px }
+#laterDays { display:grid; grid-template-columns:repeat(auto-fit,minmax(44px,1fr)); gap:5px }
+#laterDays button { padding:3px; font-size:.86rem; text-align:center }
+#laterDays button[aria-current] { outline:2px solid #17374a; background:#bce2f6 }
+#laterTable { overflow-x:auto }
+table { width:100%; border-collapse:collapse; margin-top:8px; text-align:left }
+th,td { padding:.25rem; border-bottom:1px solid #ccd7dc }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><img src="characters/bean-ace-sly.svg" alt=""><div><h1>Rush Hour</h1><small>Ace’s traffic desk</small></div></div>
+  <select id="level" aria-label="Challenge">
+    <option>One change</option><option>Perfect streak</option><option>Locked days</option><option>Free play</option>
+  </select>
+</header>
+<p id="mission"></p>
+<div class="map">
+  <canvas id="city" width="1640" height="596" role="img" aria-describedby="reason" aria-label="The Harvard and Longfellow bridges over the Charles River"></canvas>
+  <div class="sign" style="left:25%"><b>Harvard</b><span id="H"></span></div>
+  <div class="sign" style="left:75%"><b>Longfellow</b><span id="L"></span></div>
+  <div id="day"></div>
+  <img id="car" src="characters/bean-racer-focused.svg" alt="Racer">
+</div>
+<p id="rule">Racer sees both bridges’ past jams and takes the less jammed bridge. A tie sends Racer to Harvard.</p>
+<div class="feedback" role="status">
+  <img id="ace" src="characters/bean-ace.svg" alt="">
+  <div><p id="headline"></p><p id="reason"></p></div>
+</div>
+<div class="desk" id="opening">
+  <div class="row"><h2>Your six-day plan</h2><span id="goal"></span></div>
+  <p id="hint">Select H or L to move a jam. Select a day to inspect Racer’s choice.</p>
+  <div id="days"></div>
+  <div class="actions">
+    <button class="primary" id="play">▶ Run plan</button>
+    <button id="undo">Undo</button>
+    <button id="reset">Reset</button>
+    <button id="swap" hidden>Swap bridges</button>
+    <button id="scale">Repeat for 30 days</button>
+    <button id="next" hidden>Next challenge →</button>
+  </div>
+  <div id="prediction" class="actions" hidden><p>Swap every bridge. Will Racer’s regret change?</p>
+    <label><input type="radio" name="swapPrediction" value="yes"> Change</label>
+    <label><input type="radio" name="swapPrediction" value="no"> Stay the same</label>
+  </div>
+  <p id="compare" role="status"></p>
+  <p id="longRun" role="status"></p>
+</div>
+<div class="stats" id="openingStats">
+  <div><span>Racer’s jams</span><strong id="caught"></strong></div>
+  <div><span>Best fixed bridge</span><strong id="fixed"></strong></div>
+  <div><span>Regret</span><strong id="regret"></strong></div>
+</div>
+<div class="desk" id="later" hidden>
+  <h2 id="laterTitle"></h2>
+  <p id="laterBrief"></p>
+  <div id="laterControls" class="actions"></div>
+  <div id="laterDays"></div>
+  <p id="laterSummary" role="status"></p>
+  <div id="laterTable"></div>
+</div>
+<nav id="sceneNav" class="actions" aria-label="Rush Hour scenes"></nav>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const names = {H:"Harvard", L:"Longfellow"};
+const other = bridge => bridge === "H" ? "L" : "H";
+const cases = [
+  {start:"HHHLHH", budget:1, target:5, goal:"You’re Ace, Racer’s rival. Move one jam to catch Racer in traffic on five of six mornings."},
+  {start:"LLLHHH", budget:2, target:6, tie:"L", goal:"Racer now takes Longfellow on a tie. Move two jams to catch Racer all six mornings."},
+  {start:"LHLHLH", locked:[0,5], regret:2, goal:"Days 1 and 6 are fixed. Make Racer hit at least two more jams than the better fixed bridge. That difference is regret."},
+  {start:"HLHLHL", goal:"Try any six-day plan, then predict what happens when you swap the bridges."}
+];
+const canvas = $("city");
+const ctx = canvas.getContext("2d");
+ctx.scale(2,2);
+function rect(x,y,w,h,fill,r=0) {
+  ctx.fillStyle=fill;
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+function dot(x,y,r,fill) {
+  ctx.fillStyle=fill;
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fill();
+}
+function drawCar(x,y,paint) {
+  rect(x-9,y-15,21,36,"#12354355",6);
+  rect(x-10,y-18,20,35,paint,5);
+  rect(x-8,y-12,16,21,"#203b50",4);
+  rect(x-8,y-7,16,11,paint,2);
+  rect(x-8,y+12,5,3,"#fffbe2",1);
+  rect(x+3,y+12,5,3,"#fffbe2",1);
+}
+function drawMap(jam = "") {
+  rect(0,0,820,298,"#65bfd1");
+  for(let i=0;i<100;i++) {
+    rect((i*83)%820,65+(i*53)%170,8+(i%6)*4,2,i%3 ? "#91d6dc" : "#48acbe",1);
+  }
+  for(const y of [0,236]) {
+    rect(0,y,820,62,"#e7d49f");
+    rect(0,y ? y+6 : y,820,56,"#acd28a");
+    rect(0,y+21,820,19,"#f8e7be");
+    for(let i=0;i<24;i++) {
+      const x=9+i*35;
+      if(Math.abs(x-205)<67 || Math.abs(x-615)<67) continue;
+      const top=y+(i%2 ? 5 : 34);
+      if(i%3===0) {
+        rect(x,top,25,23,"#36534544",2);
+        rect(x-2,top-3,25,22,"#fff1ce",2);
+        rect(x-4,top-5,29,16,i%2 ? "#cc6452" : "#547690",3);
+        rect(x-2,top+2,25,2,"#f4ad7a");
+      } else {
+        dot(x+5,top+10,13,"#588956");
+        dot(x,top+6,13,"#2e835d");
+        dot(x-3,top+2,9,"#6dad59");
+      }
+    }
+  }
+  for(const [x,bridge] of [[205,"H"],[615,"L"]]) {
+    rect(x-47,63,105,173,"#22516b55");
+    rect(x-48,0,96,298,"#f7dfb8");
+    rect(x-36,0,72,298,"#43566c");
+    for(let y=0;y<298;y+=24) rect(x-1,y,2,13,"#fff1b1");
+    for(const side of [-1,1]) {
+      rect(x+side*44-2,60,4,177,"#6a5162");
+      for(let y=74;y<=232;y+=36) {
+        rect(x+side*44-5,y,10,10,"#fff6d9",2);
+        dot(x+side*44,y+5,3,"#c08045");
+      }
+    }
+    if(jam.includes(bridge)) {
+      ["#ee754d","#f2b334","#f7eee2","#dd5145"].forEach((color,i)=>drawCar(x-18,143+i*39,color));
+      for(let i=0;i<5;i++) rect(x-35+i*7,118,7,8,i%2 ? "#faf4d6" : "#c33532");
+    }
+    drawCar(x+18,bridge==="H" ? 195 : 101,"#90d3ae");
+  }
+  for(const [x,y] of [[85,124],[397,183],[739,151]]) {
+    rect(x-18,y+5,38,6,"#35899c",3);
+    rect(x-16,y,33,6,"#f17c4a",3);
+    ctx.fillStyle="#fff9da";
+    ctx.beginPath();
+    ctx.moveTo(x-12,y-3); ctx.lineTo(x+9,y-3); ctx.lineTo(x+9,y-29);
+    ctx.fill();
+  }
+}
+function simulate(plan, tie = "H") {
+  const totals = {H:0,L:0};
+  let hits = 0;
+  const days = [...plan].map(jam => {
+    const route = totals.H === totals.L ? tie : totals.H < totals.L ? "H" : "L";
+    const hit = route === jam;
+    const record = {jam,route,hit,harvard:totals.H,longfellow:totals.L};
+    totals[jam]++;
+    if(hit) hits++;
+    return record;
+  });
+  const fixed = Math.min(totals.H, totals.L);
+  return {days,hits,fixed,regret:hits-fixed};
+}
+function opening() {
+let level, plan, selected, timer, animation;
+const evaluate = sequence => simulate(sequence, level.tie);
+const jams = count => count + (count === 1 ? " jam" : " jams");
+const historyStack=[];
+const slots=[];
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  $("play").textContent="▶ Run plan";
+  animation?.cancel();
+}
+function inspect(day,animate=false) {
+  selected=day;
+  const {jam,route,hit,harvard,longfellow}=evaluate(plan).days[day];
+  drawMap(jam);
+  $("day").textContent="Day "+(day+1);
+  $("H").textContent=jams(harvard)+" so far";
+  $("L").textContent=jams(longfellow)+" so far";
+  const car=$("car");
+  car.style.left=route==="H" ? "22.8%" : "72.8%";
+  car.style.top=hit ? "31%" : "85%";
+  car.src="characters/bean-racer-"+(hit ? "surprised" : "pleased")+".svg";
+  animation?.cancel();
+  if(animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    animation=car.animate([{top:"10%"},{top:car.style.top}],{duration:600,easing:"ease-out"});
+  }
+  $("ace").src="characters/bean-ace-"+(hit ? "pleased" : "surprised")+".svg";
+  $("headline").textContent="Day "+(day+1)+" · "+(hit ? "Caught on " : "Clear crossing on ")+names[route];
+  const why=harvard===longfellow ? "The counts were tied, so Racer chose "+names[route]+"." :
+    names[route]+" had fewer past jams ("+Math.min(harvard,longfellow)+" versus "+Math.max(harvard,longfellow)+").";
+  $("reason").textContent=why+" Your jam was on "+names[jam]+".";
+  slots.forEach((slot,i)=>slot.root.classList.toggle("active",i===day));
+}
+function changedDays() {
+  return [...plan].filter((jam,i)=>jam!==level.start[i]).length;
+}
+function render() {
+  const run=evaluate(plan);
+  const changes=changedDays();
+  $("caught").textContent=run.hits+" / 6";
+  $("fixed").textContent=jams(run.fixed);
+  $("regret").textContent=run.hits+" − "+run.fixed+" = "+run.regret;
+  $("goal").textContent=level.budget ? "Changes used · "+changes+" / "+level.budget :
+    level.regret ? "Target · regret ≥ 2" : "All days editable";
+  slots.forEach(({jam,outcome,inspectButton},i)=>{
+    const locked=level.locked?.includes(i);
+    const changed=level.start[i]!==plan[i];
+    jam.className="jam"+(plan[i]==="L" ? " long" : "")+(changed ? " changed" : "");
+    jam.textContent=plan[i]+(locked ? " 🔒" : "");
+    jam.disabled=!!locked || changes === level.budget;
+    jam.setAttribute("aria-label","Day "+(i+1)+", jam on "+names[plan[i]]+(locked ? ", fixed" : ", switch to "+names[other(plan[i])]));
+    outcome.textContent=run.days[i].hit ? "Hit" : "Clear";
+    outcome.className="outcome "+(run.days[i].hit ? "hit" : "clear");
+    inspectButton.setAttribute("aria-label","Inspect day "+(i+1)+", "+outcome.textContent);
+  });
+  $("undo").disabled=!historyStack.length;
+  $("next").hidden=!(level.target ? run.hits>=level.target : level.regret && run.regret>=level.regret);
+  $("swap").hidden=!!(level.budget || level.locked);
+  $("swap").disabled=!document.querySelector('input[name="swapPrediction"]:checked');
+  $("prediction").hidden=$("swap").hidden;
+  $("longRun").textContent="";
+  inspect(selected);
+}
+function edit(next,day) {
+  stop();
+  const before=evaluate(plan);
+  historyStack.push(plan);
+  plan=next;
+  const after=evaluate(plan);
+  const shifted=after.days.flatMap((record,i)=>record.route!==before.days[i].route ? [i+1] : []);
+  selected=day;
+  render();
+  const detail=shifted.length ? "Racer switched bridges on "+(shifted.length===1 ? "day " : "days ")+shifted.join(", ")+"." : "Racer kept the same route each day.";
+  $("compare").textContent=($("next").hidden ? "" : "Challenge cleared. ")+
+    "Jams "+before.hits+" → "+after.hits+". "+detail;
+}
+function flip(day) {
+  if (changedDays() === level.budget || level.locked?.includes(day)) return;
+  const next=[...plan];
+  next[day]=other(plan[day]);
+  edit(next.join(""),day);
+}
+function reset() {
+  stop();
+  level=cases[$("level").selectedIndex];
+  plan=level.start;
+  $("rule").textContent="Racer sees both bridges’ past jams and takes the less jammed bridge. A tie sends Racer to "+names[level.tie || "H"]+".";
+  document.querySelectorAll('input[name="swapPrediction"]').forEach(input => {input.checked=false;});
+  selected=evaluate(plan).days.findIndex(record=>!record.hit);
+  if(selected<0) selected=0;
+  historyStack.length=0;
+  $("mission").textContent=level.goal;
+  $("hint").textContent="H jams Harvard. L jams Longfellow. Select a letter to switch it or a day to inspect it."+
+    (level.budget ? " Use Undo to take back a change." : "");
+  $("compare").textContent="Select Run plan to watch all six trips.";
+  render();
+}
+for(let day=0;day<6;day++) {
+  const root=document.createElement("div");
+  root.className="slot";
+  const inspectButton=document.createElement("button");
+  inspectButton.className="inspect";
+  inspectButton.textContent="Day "+(day+1);
+  inspectButton.onclick=()=>{stop();inspect(day,true);};
+  const jam=document.createElement("button");
+  jam.onclick=()=>flip(day);
+  const outcome=document.createElement("span");
+  root.append(inspectButton,jam,outcome);
+  $("days").append(root);
+  slots.push({root,jam,outcome,inspectButton});
+}
+$("level").onchange=reset;
+$("reset").onclick=reset;
+$("undo").onclick=()=>{
+  stop();
+  plan=historyStack.pop();
+  render();
+  $("compare").textContent="Last edit undone.";
+};
+$("prediction").onchange=()=>{$("swap").disabled=false;};
+$("swap").onclick=()=>{
+  const before=evaluate(plan);
+  const prediction=document.querySelector('input[name="swapPrediction"]:checked').value;
+  document.querySelectorAll('input[name="swapPrediction"]').forEach(input=>{input.checked=false;});
+  edit([...plan].map(other).join(""),0);
+  const after=evaluate(plan);
+  const correct=(prediction==="yes")===(before.regret!==after.regret);
+  $("compare").textContent=(correct ? "Your prediction holds. " : "")+
+    "Regret "+before.regret+" → "+after.regret+". The best fixed bridge still has "+jams(after.fixed)+".";
+};
+$("scale").onclick=()=>{
+  const repeats=[1,2,3,4,5].map(count=>evaluate(plan.repeat(count)));
+  const thirty=repeats.at(-1);
+  $("longRun").textContent=repeats.map((run,index)=>(6*(index+1))+" days: regret "+run.regret).join(" · ")+
+    " ("+jams(thirty.hits)+" for Racer, "+jams(thirty.fixed)+" on the best fixed bridge). "+
+    (thirty.regret===15 ? "Regret is half the number of days." : "Compare what happens with a different six-day pattern.");
+};
+
+$("next").onclick=()=>{ $("level").selectedIndex++; reset(); };
+$("play").onclick=()=>{
+  if(timer) {stop();return;}
+  let day=0;
+  $("play").textContent="Stop replay";
+  inspect(day,true);
+  timer=setInterval(()=>{
+    if(++day<6) inspect(day,true);
+    else {
+      stop();
+      const run=evaluate(plan);
+      const missed=run.days.findIndex(record=>!record.hit);
+      if(missed>=0 && $("next").hidden) inspect(missed);
+      $("compare").textContent="Six trips finished. Racer hit "+jams(run.hits)+". "+
+        (missed>=0 && $("next").hidden ? "Reviewing the first clear crossing." : "");
+    }
+  },1200);
+};
+reset();
+}
+const fmt = value => value.toFixed(2);
+const alt = (length, first = 0) => Array.from({length}, (_, day) => (day + first) % 2);
+const oneJam = jam => jam === 0 ? [1, 0] : [0, 1];
+// Same traffic as widget-one-choice.html. Both and neither can be jammed.
+const fixed = [..."110111101100001000010001001001"].map((h, day) =>
+  [Number(h), Number("010001010001111001101001101110"[day])]);
+const pHarvard = (eta, gap) => eta === null ? Number(gap <= 0) : 1 / (1 + Math.exp(eta * gap));
+const lossLabel = loss => loss ? "Jammed" : "Clear";
+function play(plan, eta = null) {
+  let gap = 0;
+  let cost = 0;
+  const days = plan.map((jam, day) => {
+    const probability = pHarvard(eta, gap);
+    const dayCost = jam === 0 ? probability : 1 - probability;
+    cost += dayCost;
+    gap += jam === 0 ? 1 : -1;
+    return {probability, dayCost, regret: cost - (day + 1 - Math.abs(gap)) / 2};
+  });
+  return {days, cost, regret: days.at(-1)?.regret ?? 0, benchmark: (plan.length - Math.abs(gap)) / 2};
+}
+
+// Same gap-state dynamic program as widget-beat-the-learner.html.
+function strongest(eta, length) {
+  let layer = new Map([[0, {cost: 0, plan: []}]]);
+  for (let day = 0; day < length; day++) {
+    const following = new Map();
+    for (const [gap, entry] of layer) {
+      const probability = pHarvard(eta, gap);
+      for (const jam of [0, 1]) {
+        const next = gap + (jam === 0 ? 1 : -1);
+        const cost = entry.cost + (jam === 0 ? probability : 1 - probability);
+        if (!following.has(next) || following.get(next).cost < cost - 1e-12) {
+          following.set(next, {cost, plan: [...entry.plan, jam]});
+        }
+      }
+    }
+    layer = following;
+  }
+  let best = {regret: -Infinity, plan: []};
+  for (const [gap, {cost, plan}] of layer) {
+    const regret = cost - (length - Math.abs(gap)) / 2;
+    if (regret > best.regret) best = {regret, plan};
+  }
+  return best;
+}
+
+function rng(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+function commute(schedule, sparse, draw) {
+  const totals = [0, 0];
+  let cost = 0;
+  const days = schedule.map(losses => {
+    const probabilityH = pHarvard(.15, totals[0] - totals[1]);
+    const pick = draw() < probabilityH ? 0 : 1;
+    const probability = pick === 0 ? probabilityH : 1 - probabilityH;
+    const update = sparse ? [0, 0] : [...losses];
+    if (sparse) update[pick] = losses[pick] / probability;
+    totals[0] += update[0];
+    totals[1] += update[1];
+    cost += losses[pick];
+    return {pick, cost: losses[pick], update};
+  });
+  const benchmark = Math.min(...[0,1].map(index => schedule.reduce((sum, loss) => sum + loss[index], 0)));
+  return {days, cost, regret: cost - benchmark, benchmark};
+}
+const scenes=["Traffic desk","Worst commute","Scout’s crossing","Racer and Scout"];
+const scene=Number(new URLSearchParams(location.search).get("scene")) || 1;
+// Course pages pass embed=1: the page picks the scene, so the scene menu is hidden (later scenes wait for their segment).
+if(new URLSearchParams(location.search).get("embed")==="1") $("sceneNav").style.display="none";
+scenes.forEach((title,index)=>{
+  const link=document.createElement("a");
+  link.href="?scene="+(index+1);
+  link.textContent=title;
+  if(index===scene-1) link.setAttribute("aria-current","page");
+  $("sceneNav").append(link);
+});
+function control(text, action) {
+  const button=document.createElement("button");
+  button.textContent=text;
+  button.onclick=action;
+  $("laterControls").append(button);
+  return button;
+}
+function picker(label,options,action) {
+  const wrap=document.createElement("label");
+  wrap.textContent=label+" ";
+  const select=document.createElement("select");
+  options.forEach(([value,text])=>select.add(new Option(text,value)));
+  select.onchange=()=>action(select.value);
+  wrap.append(select);
+  $("laterControls").append(wrap);
+  return select;
+}
+function showMap(day,loss,readouts,riders) {
+  drawMap(loss.map((value,i)=>value===1 ? (i===0 ? "H" : "L") : "").join(""));
+  $("day").textContent=day ? "Day "+day : "Charles River";
+  $("H").textContent=readouts[0];
+  $("L").textContent=readouts[1];
+  for(const [index,id] of ["car","scoutCar"].entries()) {
+    const car=$(id);
+    const rider=riders[index];
+    car.hidden=!rider;
+    if(!rider) continue;
+    car.src="characters/bean-"+rider.bean+".svg";
+    car.alt=rider.bean==="scout" ? "Scout" : "Racer";
+    car.style.left=(rider.pick===0 ? 23 : 73)+index*3+"%";
+    car.style.top=rider.cost ? "35%" : "80%";
+  }
+}
+function announce(title,detail) {
+  $("headline").textContent=title;
+  $("reason").textContent=detail;
+}
+function comparisonTable(headers,rows) {
+  const table=document.createElement("table");
+  const header=table.createTHead().insertRow();
+  headers.forEach(text=>{
+    const th=document.createElement("th");
+    th.scope="col";
+    th.textContent=text;
+    header.append(th);
+  });
+  const body=table.createTBody();
+  rows.forEach(row=>{
+    const line=body.insertRow();
+    row.forEach(item=>line.insertCell().textContent=item);
+  });
+  $("laterTable").replaceChildren(table);
+}
+function worstCommute() {
+  $("mission").textContent="Build a 30-day traffic plan. Can you make the same plan costly at two different learning rates?";
+  $("laterTitle").textContent="Ace sets the traffic";
+  $("laterBrief").textContent="Edit a day’s jam, then inspect how Racer’s next choice depends on earlier jams. Compare deterministic follow-the-leader with randomized multiplicative weights.";
+  let plan=alt(30);
+  let eta=.15;
+  let day=0;
+  let reference;
+  const tiles=[];
+  function render() {
+    const s=play(plan,eta);
+    const leader=play(plan);
+    const probability=s.days[day].probability;
+    const route=leader.days[day].probability===1 ? 0 : 1;
+    const loss=oneJam(plan[day]);
+    showMap(day+1,loss,loss.map((value,bridge)=>
+      (value ? "Jammed" : "Clear")+" · "+Math.round(100*(bridge===0 ? probability : 1-probability))+"%"),[{bean:"racer",pick:route,cost:loss[route]}]);
+    announce("Racer takes "+names[route===0 ? "H" : "L"],
+      "The map shows Racer’s deterministic trip and the choice probabilities from multiplicative weights. The probabilities use traffic through day "+day+".");
+    tiles.forEach((tile,index)=>{
+      tile.textContent=(index+1)+" "+(plan[index] ? "L" : "H");
+      tile.setAttribute("aria-label","Day "+(index+1)+", jam "+names[plan[index] ? "L" : "H"]);
+      if(index===day) tile.setAttribute("aria-current","true");
+      else tile.removeAttribute("aria-current");
+    });
+    swap.textContent="Switch day "+(day+1)+" jam";
+    $("laterSummary").textContent=reference ? "Strongest plan: "+reference.plan.map(jam=>jam ? "L" : "H").join(" ") : "";
+    comparisonTable(["Plan","Leader regret","Expected weights regret"],[
+      ["Your plan",fmt(leader.regret),fmt(s.regret)],
+      ...(reference ? [["Strongest at this rate",fmt(play(reference.plan).regret),fmt(reference.regret)]] : [])
+    ]);
+  }
+  const rate=picker("Learning rate",[[.05,"0.05"],[.15,"0.15"],[.5,"0.50"]],value=>{
+    eta=Number(value); reference=undefined; render();
+  });
+  rate.value=String(eta);
+  control("Alternate jams",()=>{plan=alt(30);day=0;reference=undefined;render();});
+  control("Jam Harvard every day",()=>{plan=Array(30).fill(0);day=0;reference=undefined;render();});
+  const swap=control("Switch jam",()=>{plan[day]=1-plan[day];reference=undefined;render();});
+  control("Reveal strongest plan",()=>{reference=strongest(eta,30);render();});
+  for(let index=0;index<30;index++) {
+    const tile=document.createElement("button");
+    tile.onclick=()=>{day=index;render();};
+    tiles.push(tile);
+    $("laterDays").append(tile);
+  }
+  render();
+}
+function banditCrossing() {
+  $("mission").textContent="Take six trips as Scout. Each jam you encounter costs one.";
+  $("laterTitle").textContent="Scout’s receipts";
+  $("laterBrief").textContent="Either bridge, both bridges, or neither may be jammed. Scout learns only about the bridge crossed.";
+  $("ace").src="characters/bean-scout.svg";
+  let trips=[];
+  let revealed=false;
+  const readable=value=>value===null ? "Unseen" : value ? "Jammed" : "Clear";
+  function render() {
+    const day=trips.length-1;
+    const pick=trips[day];
+    const observed=day<0 ? [null,null] : fixed[day].map((value,index)=>revealed || index===pick ? value : null);
+    showMap(day+1,observed,observed.map(readable),day<0 ? [] : [{bean:"scout",pick,cost:fixed[day][pick]}]);
+    announce(day<0 ? "Choose your first crossing" : "Scout took "+names[pick===0 ? "H" : "L"],
+      day<0 ? "Both bridges’ conditions are hidden." :
+        readable(fixed[day][pick])+". "+(revealed ? "Racer’s record also shows the other bridge." : "The other bridge stays hidden."));
+    cross.forEach(button=>{button.disabled=trips.length===6;});
+    undo.disabled=revealed || !trips.length;
+    reveal.disabled=revealed || trips.length<6;
+    const cost=trips.reduce((total,bridge,t)=>total+fixed[t][bridge],0);
+    $("laterSummary").textContent=trips.length===6 && !revealed
+      ? "Do your receipts settle which fixed bridge was better? Predict, then reveal Racer’s record."
+      : "Trips: "+trips.length+" / 6. Your cost: "+cost+".";
+    comparisonTable(["Day","Scout took","Harvard","Longfellow"],trips.map((bridge,t)=>
+      [t+1,names[bridge===0 ? "H" : "L"],...fixed[t].map((value,index)=>readable(revealed || index===bridge ? value : null))]));
+  }
+  const cross=[0,1].map(index=>control("Take "+names[index===0 ? "H" : "L"],()=>{trips.push(index);render();}));
+  const undo=control("Undo last trip",()=>{trips.pop();render();});
+  const reveal=control("Reveal Racer’s record",()=>{revealed=true;render();});
+  control("Start over",()=>{trips=[];revealed=false;render();});
+  render();
+}
+function finalComparison() {
+  $("mission").textContent="Run the same commute with Racer and Scout. Compare what they learn from each day.";
+  $("laterTitle").textContent="Two commuters, one schedule";
+  $("laterBrief").textContent="Racer uses both posted losses. Scout uses EXP3 and estimates losses from the trip taken. Both start evenly split and use learning rate 0.15 and the same random draws.";
+  $("ace").src="characters/bean-racer.svg";
+  const schedules=[fixed,alt(30).map(oneJam),Array.from({length:30},(_,day)=>day%5===4 ? [1,1] : day%5===0 ? [0,0] : [0,1])];
+  const seeds=Array.from({length:64},(_,i)=>Math.imul(i+1,2654435761)>>>0);
+  let chosen=0;
+  let pair;
+  const run=seed=>[commute(schedules[chosen],false,rng(seed)),commute(schedules[chosen],true,rng(seed))];
+  function inspect(day) {
+    const loss=schedules[chosen][day];
+    const [racer,scout]=pair.map(trial=>trial.days[day]);
+    showMap(day+1,loss,loss.map(value=>value ? "Jammed" : "Clear"),
+      [{bean:"racer",...racer},{bean:"scout",...scout}]);
+    const format=record=>names[record.pick===0 ? "H" : "L"]+" and added "+record.update.map(fmt).join(", ");
+    announce("Day "+(day+1)+" updates",
+      "Racer took "+format(racer)+". Scout took "+format(scout)+". Updates are listed Harvard, then Longfellow.");
+  }
+  function resetComparison() {
+    pair=undefined;
+    day.disabled=batch.disabled=true;
+    $("laterSummary").textContent="";
+    $("laterTable").replaceChildren();
+    showMap(0,[null,null],["Ready","Ready"],[]);
+    announce("The same traffic awaits both commuters","Run a commute to inspect the updates.");
+  }
+  picker("Traffic",[[0,"Better bridge changes"],[1,"Alternating jams"],[2,"Mostly Longfellow jams"]],
+    value=>{chosen=Number(value);resetComparison();});
+  control("Run one commute",()=>{
+    pair=run(seeds[0]);
+    day.value="0";
+    day.disabled=batch.disabled=false;
+    inspect(0);
+    $("laterSummary").textContent="Best fixed bridge: "+pair[0].benchmark+" jams.";
+    comparisonTable(["Commuter","Trips in traffic","Regret"],pair.map((trial,index)=>
+      [index ? "Scout" : "Racer",trial.cost,trial.regret]));
+  });
+  const day=picker("Inspect day",fixed.map((_,i)=>[i,i+1]),value=>inspect(Number(value)));
+  const batch=control("Compare 64 commutes",()=>{
+    const all=seeds.map(run);
+    comparisonTable(["Commuter","This commute’s regret","Lowest","Mean","Highest"],pair.map((trial,index)=>{
+      const regret=all.map(result=>result[index].regret);
+      return [index ? "Scout" : "Racer",trial.regret,Math.min(...regret),fmt(regret.reduce((a,b)=>a+b,0)/regret.length),Math.max(...regret)];
+    }));
+    $("laterSummary").textContent="Realized regret over 64 seeded commutes on the same schedule.";
+  });
+  resetComparison();
+}
+if(scene>=2 && scene<=4) {
+  ["opening","openingStats","rule","level"].forEach(id=>{$(id).hidden=true;});
+  $("later").hidden=false;
+  document.querySelector(".brand small").textContent=scenes[scene-1];
+  const scout=$("car").cloneNode();
+  scout.id="scoutCar";
+  $("car").after(scout);
+  [worstCommute,banditCrossing,finalComparison][scene-2]();
+} else opening();
+</script>
+</body>
+</html>

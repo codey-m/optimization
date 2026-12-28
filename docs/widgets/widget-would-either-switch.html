@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Would either player switch?</title>
+<!--
+  Staged widget, 2026-12-16, first playable. Not wired into any course. Decision-Making 4x U1, mid-lecture in 4.1 after
+  the prisoner's dilemma and Theater or football (Cody, 2026-12-16; the unit's synthesis page is Adrian's build). Its
+  check is drafted in _workfiles/practice/drafts/m4_would_switch_check.xml (a new 3 by 3 game). Predict, then reveal
+  (WP-3): for each game the learner first marks the outcomes they think are equilibria; best responses, the
+  explanation panel and payoff editing appear only after "Show best responses". Source: Costis's L13-14 deck ("L13-14 - games, nash equilibria,
+  correlated equilibria.pptx", received 2026-12-04): prisoner's dilemma payoffs and dominant strategies (slides 9-10),
+  rock-paper-scissors with no dominant strategy (slide 11), Theater vs Football with two pure equilibria (slides
+  12-13, 17), the traffic-light game (slide 57), and the definition that no player gains by deviating alone (slides
+  13, 16). Pure strategies only; mixed equilibria and the zero-sum widget (M4-1, pending Gabriele's permission) stay
+  out. No recording yet: prose is a placeholder (CORE-1).
+  The step beyond the deck: the learner edits payoffs and watches each player's best responses and the pure
+  equilibria move. Two prompts ask for the fewest changes. Both minimums are 2, because each equilibrium condition
+  compares one player's own payoffs and the conditions share no entries: (don't betray, don't betray) needs one
+  change per player; removing both Theater/Football equilibria needs one change per equilibrium, chosen so no new one
+  appears (for example row payoff at (Football!, Theater!) to 2 and at (Theater fine, Football fine) to 6).
+  Checks written to <body>: data-check-pd (the deck's prisoner's dilemma has exactly one pure equilibrium, betray/
+  betray), data-check-tf (two), data-check-rps (none), data-check-two (the two-change example above leaves none).
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--wash:#f5f3fb;--row:#6d3fc7;--rowbg:#ece5fb;--col:#1864ab;--colbg:#e1ecf8;--eq:#b35900;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:60rem;margin:0 auto;padding:clamp(1rem,4vw,2rem)}
+  h1{font-size:clamp(1.4rem,3vw,1.9rem);line-height:1.2;margin:0 0 .5rem}
+  p{margin:.4rem 0}
+  .prompt{max-width:70ch;color:var(--mute)}
+  .games{display:flex;flex-wrap:wrap;gap:.5rem;margin:.8rem 0}
+  button{font:inherit;min-height:44px;padding:.35rem .9rem;border-radius:.45rem;border:1px solid #A31F34;background:#fff;color:#A31F34;cursor:pointer}
+  button[aria-pressed=true]{background:#A31F34;color:#fff}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .goal{margin:.4rem 0 .9rem;padding:.6rem .9rem;border-left:4px solid #A31F34;background:#f6f4f4}
+  #game{display:inline-block;border:1px solid var(--line);border-radius:.7rem;padding:.7rem .9rem;background:#fff;max-width:100%;overflow-x:auto}
+  table.m{border-collapse:separate;border-spacing:6px}
+  table.m th{font-weight:700;padding:.2rem .4rem;white-space:nowrap}
+  table.m thead th{color:var(--col);text-align:center}
+  table.m tbody th{color:var(--row);text-align:right}
+  table.m .who{font-size:.85rem;font-weight:600;color:var(--mute)}
+  td.cell{border:2px solid var(--line);border-radius:.55rem;padding:.45rem .5rem;text-align:center;cursor:pointer;position:relative;min-width:9.5rem}
+  td.cell.sel{box-shadow:0 0 0 3px var(--focus)}
+  td.cell.eq{border-color:var(--eq);border-width:3px;background:#fff7ec}
+  td.cell .tag{display:block;font-size:.8rem;font-weight:700;color:var(--eq);min-height:1.2em}
+  td.cell.guess{border-style:dashed;border-color:var(--ink)}
+  td.cell .mine{display:block;font-size:.8rem;font-weight:600;color:var(--ink);min-height:1.2em}
+  button.primary{background:#A31F34;color:#fff}
+  .pay input[readonly]{cursor:pointer}
+  .pay{display:inline-flex;gap:.35rem;align-items:center}
+  .pay input{font:600 16px/1 system-ui,sans-serif;width:4.2em;min-height:38px;text-align:center;border:2px solid transparent;border-radius:.4rem;background:#f4f6f7}
+  .pay input.r{color:var(--row)} .pay input.c{color:var(--col)}
+  .pay input.r.br{background:var(--rowbg);border-color:var(--row)}
+  .pay input.c.br{background:var(--colbg);border-color:var(--col)}
+  .pay input.chg{text-decoration:underline dotted}
+  .key{font-size:.9rem;color:var(--mute);margin:.5rem 0 0}
+  .key span{display:inline-block;width:1.1em;height:1em;border-radius:3px;vertical-align:-2px;margin:0 .3em 0 .8em;border:2px solid}
+  #why{margin-top:.9rem;max-width:70ch}
+  #why b.r{color:var(--row)} #why b.c{color:var(--col)}
+  .sum{font-weight:700;margin-top:.6rem}
+  .row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.6rem}
+  .sr{position:absolute;left:-9999px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Would either player switch?</h1>
+  <p class="prompt">Each cell is an outcome: the <b style="color:var(--row)">row player's</b> payoff on the left, the <b style="color:var(--col)">column player's</b> on the right. A shaded payoff is that player's best response to what the other is doing. Where both payoffs in a cell are shaded, neither player gains by switching alone: a pure Nash equilibrium. Every payoff can be edited.</p>
+  <div class="games" role="group" aria-label="Choose a game">
+    <button type="button" data-game="pd" aria-pressed="true">Prisoner's dilemma</button>
+    <button type="button" data-game="tf" aria-pressed="false">Theater or football</button>
+    <button type="button" data-game="tl" aria-pressed="false">Traffic light</button>
+    <button type="button" data-game="rps" aria-pressed="false">Rock, paper, scissors</button>
+  </div>
+  <p class="goal" id="goal"></p>
+  <div id="game">
+    <table class="m" id="m"></table>
+    <p class="key"><span style="background:var(--rowbg);border-color:var(--row);margin-left:0"></span>row player's best response<span style="background:var(--colbg);border-color:var(--col)"></span>column player's best response<span style="background:#fff7ec;border-color:var(--eq)"></span>equilibrium</p>
+  </div>
+  <div class="row" id="pre"><span>First, click every outcome where you think neither player would switch.</span><button type="button" id="show" class="primary">Show best responses</button></div>
+  <p class="sum" id="sum" role="status"></p>
+  <p id="verdict"></p>
+  <div id="why" aria-live="polite"></div>
+  <div class="row" id="post"><span id="changed"></span><button type="button" id="reset">Restore the lecture's payoffs</button></div>
+  <noscript><p>This activity needs JavaScript. In the prisoner's dilemma from the lecture, betraying is each player's best response whatever the other does, so (betray, betray) is the only pure equilibrium.</p></noscript>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const GAMES = {
+    pd: {rows: ["don't betray", 'betray'], cols: ["don't betray", 'betray'],
+      R: [[-1, -3], [0, -2]], C: [[-1, 0], [-3, -2]],
+      goal: "Two prisoners, payoffs as years lost (negative). Make (don't betray, don't betray) an equilibrium by changing as few payoffs as you can.",
+      done: g => eqs(g).some(([i, j]) => i === 0 && j === 0), two: 'one for each player, since each player’s temptation to betray is a comparison of their own payoffs only.'},
+    tf: {rows: ['Theater fine', 'Football!'], cols: ['Theater!', 'Football fine'],
+      R: [[1, 0], [0, 5]], C: [[5, 0], [0, 1]],
+      goal: 'This game has two pure equilibria. Change as few payoffs as you can so that it has none.',
+      done: g => eqs(g).length === 0, two: 'one for each equilibrium, since the two share no payoff, chosen so that no new equilibrium appears.'},
+    tl: {rows: ['STOP', 'GO'], cols: ['STOP', 'GO'],
+      R: [[0, 0], [1, -100]], C: [[0, 1], [0, -100]],
+      goal: 'Two drivers at a crossing. Click each outcome and read why the drivers would or would not switch.', done: null},
+    rps: {rows: ['rock', 'paper', 'scissors'], cols: ['rock', 'paper', 'scissors'],
+      R: [[0, -1, 1], [1, 0, -1], [-1, 1, 0]], C: [[0, 1, -1], [-1, 0, 1], [1, -1, 0]],
+      goal: 'Click every outcome. Is there one where nobody would switch?', done: null}
+  };
+  let key = 'pd', g, sel = [0, 0], shown = false, guess = new Set(), verdictText = '';
+  const copy = x => JSON.parse(JSON.stringify(x));
+
+  /* best responses: the row player compares down a column, the column player across a row */
+  function brR(g, i, j) { return g.R[i][j] >= Math.max(...g.R.map(r => r[j])); }
+  function brC(g, i, j) { return g.C[i][j] >= Math.max(...g.C[i]); }
+  function eqs(g) { const out = []; g.R.forEach((r, i) => r.forEach((_, j) => { if (brR(g, i, j) && brC(g, i, j)) out.push([i, j]); })); return out; }
+  const name = (g, i, j) => `(${g.rows[i]}, ${g.cols[j]})`;
+  const fmt = v => (v < 0 ? '−' : '') + Math.abs(v);
+
+  function changes() { const o = GAMES[key]; let n = 0; g.R.forEach((r, i) => r.forEach((v, j) => { if (v !== o.R[i][j]) n++; if (g.C[i][j] !== o.C[i][j]) n++; })); return n; }
+
+  function build() {
+    const m = $('#m');
+    m.innerHTML = `<thead><tr><th></th><th class="who" colspan="${g.cols.length}" style="color:var(--col)">column player</th></tr><tr><th class="who" style="color:var(--row)">row player</th>${g.cols.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>` +
+      g.rows.map((r, i) => `<tr><th scope="row">${r}</th>${g.cols.map((c, j) => `<td class="cell" data-i="${i}" data-j="${j}"><span class="tag"></span><span class="pay"><input class="r" type="number" step="1" data-k="R" value="${g.R[i][j]}"${shown ? '' : ' readonly'} aria-label="Row player's payoff at ${r}, ${c}"><input class="c" type="number" step="1" data-k="C" value="${g.C[i][j]}"${shown ? '' : ' readonly'} aria-label="Column player's payoff at ${r}, ${c}"></span><span class="mine"></span><button type="button" class="pick sr">Mark ${r}, ${c} as an equilibrium</button></td>`).join('')}</tr>`).join('') + '</tbody>';
+    m.querySelectorAll('td.cell').forEach(td => {
+      const i = +td.dataset.i, j = +td.dataset.j;
+      const toggle = () => { const k = i + ',' + j; guess.has(k) ? guess.delete(k) : guess.add(k); draw(); };
+      td.addEventListener('click', () => { if (shown) { sel = [i, j]; draw(); } else toggle(); });
+      td.querySelector('.pick').addEventListener('click', e => { e.stopPropagation(); if (!shown) toggle(); });
+      td.querySelectorAll('input').forEach(inp => {
+        inp.addEventListener('focus', () => { if (shown) { sel = [i, j]; draw(); } });
+        inp.addEventListener('input', () => { const v = parseFloat(inp.value); if (isFinite(v)) { g[inp.dataset.k][i][j] = v; draw(); } });
+      });
+    });
+  }
+
+  function draw() {
+    const o = GAMES[key], E = eqs(g);
+    for (const id of ['#sum', '#why', '#post', '#verdict', '#goal']) $(id).hidden = !shown;
+    $('#pre').hidden = shown;
+    $('#m').querySelectorAll('td.cell').forEach(td => {
+      const k = td.dataset.i + ',' + td.dataset.j, mine = guess.has(k);
+      td.classList.toggle('guess', mine && !shown);
+      td.querySelector('.mine').textContent = mine ? 'your pick' : '';
+      td.querySelector('.pick').setAttribute('aria-pressed', String(mine));
+      td.querySelector('.pick').hidden = shown;
+    });
+    if (!shown) {
+      $('#m').querySelectorAll('td.cell').forEach(td => { td.classList.remove('eq', 'sel'); td.querySelector('.tag').textContent = ''; td.querySelectorAll('input').forEach(x => x.classList.remove('br', 'chg')); });
+      $('#show').textContent = guess.size ? `Show best responses (${guess.size} marked)` : 'Show best responses';
+      return;
+    }
+    $('#verdict').textContent = verdictText;
+    $('#m').querySelectorAll('td.cell').forEach(td => {
+      const i = +td.dataset.i, j = +td.dataset.j, r = td.querySelector('input.r'), c = td.querySelector('input.c');
+      r.classList.toggle('br', brR(g, i, j)); c.classList.toggle('br', brC(g, i, j));
+      r.classList.toggle('chg', g.R[i][j] !== o.R[i][j]); c.classList.toggle('chg', g.C[i][j] !== o.C[i][j]);
+      const eq = brR(g, i, j) && brC(g, i, j);
+      td.classList.toggle('eq', eq); td.classList.toggle('sel', i === sel[0] && j === sel[1]);
+      td.querySelector('.tag').textContent = eq ? '★ equilibrium' : '';
+    });
+    $('#sum').textContent = E.length ? `Pure equilibria: ${E.map(([i, j]) => name(g, i, j)).join(' and ')}.` : 'No pure equilibrium: in every outcome at least one player would switch.';
+
+    const [i, j] = sel, n = g.rows.length, m = g.cols.length;
+    let bestI = i; for (let k = 0; k < n; k++) if (g.R[k][j] > g.R[bestI][j]) bestI = k;
+    let bestJ = j; for (let k = 0; k < m; k++) if (g.C[i][k] > g.C[i][bestJ]) bestJ = k;
+    const rowLine = bestI === i ? `would stay: against ${g.cols[j]}, nothing beats ${g.rows[i]} (${fmt(g.R[i][j])}).` : `would switch to ${g.rows[bestI]}, raising their payoff from ${fmt(g.R[i][j])} to ${fmt(g.R[bestI][j])}.`;
+    const colLine = bestJ === j ? `would stay: against ${g.rows[i]}, nothing beats ${g.cols[j]} (${fmt(g.C[i][j])}).` : `would switch to ${g.cols[bestJ]}, raising their payoff from ${fmt(g.C[i][j])} to ${fmt(g.C[i][bestJ])}.`;
+    $('#why').innerHTML = `<p><b>At ${name(g, i, j)}</b></p><p><b class="r">Row player</b> ${rowLine}</p><p><b class="c">Column player</b> ${colLine}</p>`;
+
+    const k = changes(); let msg = k ? `You have changed ${k} payoff${k === 1 ? '' : 's'}.` : '';
+    if (o.done && o.done(g)) msg += k > 2 ? ' Done. Can you do it with fewer changes?' : ' Done' + (k === 2 ? ', with two changes: ' + o.two : '.');
+    $('#changed').textContent = msg;
+  }
+
+  function reveal() {
+    const E = eqs(g).map(([i, j]) => i + ',' + j), hit = E.filter(k => guess.has(k)).length, extra = [...guess].filter(k => !E.includes(k)).length;
+    verdictText = `Your marks: ${hit} of the ${E.length} equilibri${E.length === 1 ? 'um' : 'a'}` + (extra ? `, and ${extra} outcome${extra === 1 ? '' : 's'} where someone would switch.` : '.') + ' Click any outcome to see why, or edit a payoff.';
+    shown = true; build(); draw();
+  }
+  $('#show').addEventListener('click', reveal);
+
+  function setGame(k) {
+    key = k; g = copy(GAMES[k]); sel = [0, 0]; shown = false; guess = new Set(); verdictText = '';
+    document.querySelectorAll('[data-game]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.game === k)));
+    $('#goal').textContent = GAMES[k].goal; build(); draw();
+  }
+  document.querySelectorAll('[data-game]').forEach(b => b.addEventListener('click', () => setGame(b.dataset.game)));
+  $('#reset').addEventListener('click', () => { g = copy(GAMES[key]); build(); draw(); });
+
+  /* checks */
+  const E = k => eqs(GAMES[k]);
+  document.body.dataset.checkPd = E('pd').length === 1 && E('pd')[0].join() === '1,1' ? 'ok' : 'fail';
+  document.body.dataset.checkTf = E('tf').length === 2 ? 'ok' : 'fail';
+  document.body.dataset.checkRps = E('rps').length === 0 ? 'ok' : 'fail';
+  const t = copy(GAMES.tf); t.R[1][0] = 2; t.R[0][1] = 6;
+  document.body.dataset.checkTwo = eqs(t).length === 0 ? 'ok' : 'fail';
+  setGame('pd');
+})();
+</script>
+</body>
+</html>
