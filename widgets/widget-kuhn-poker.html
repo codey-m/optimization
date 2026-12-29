@@ -566,7 +566,7 @@
     if (all) {
       $('#vParts').innerHTML = [0, 1].map(p => {
         const items = sets.filter(s => s.p === p).map(s => `<li>${s.label}: ${WHERE[s.nodes[0].h]}, <span style="white-space:nowrap">{${s.nodes.map(n => dn(DEALS[n.d])).join(', ')}}</span></li>`);
-        return `<p>Player ${p + 1}'s information partition, ${items.length} set${items.length === 1 ? '' : 's'}:</p><ul class="part">${items.join('')}</ul>`;
+        return `<p>Player ${p + 1}'s information sets, ${items.length} in all:</p><ul class="part">${items.join('')}</ul>`;
       }).join('');
     } else $('#vParts').innerHTML = '';
   }
