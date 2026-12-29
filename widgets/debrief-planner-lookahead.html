@@ -14,6 +14,9 @@
   Every number is computed from the graph below. Load-time self-check: each bound is at most the exact remaining
   cost (computed separately by a backward shortest-path pass), the suite's scores and realized costs, an early stop
   at the dock, and the transfer; it writes data-checks="ok" on <body>.
+  2026-12-29: transfer revised (D-128): a reasoning box, answered before the reveal, asks which term in the score changed
+  the first corridor and why each route's driving cost stayed the same; the reveal adds whole-route costs. Moves and the
+  compact text version: planner-lookahead/ beside this file.
 -->
 <style>
   *{box-sizing:border-box}
@@ -111,8 +114,10 @@
         <label><input type="radio" id="t2-both" name="t2" value="both"> both</label>
       </div>
     </fieldset>
-    <div class="row"><button id="tr-go" class="primary" disabled>Check</button></div>
-    <div id="tr-out" class="card" hidden></div>
+    <label for="t-why"><b>Why?</b> Point to the term in the score that changed the robot's first corridor, and explain why the actual driving cost of each route stayed the same. Write your reasoning before you check.</label>
+    <textarea id="t-why"></textarea>
+    <div class="row"><button id="t-go" class="primary" disabled>Check</button></div>
+    <div id="t-out" class="card" tabindex="-1" hidden></div>
   </section>
   <p id="status" role="status" class="sr"></p>
 </main>
@@ -248,15 +253,19 @@
     $('#run').hidden = false; render(); say('Prediction locked. Step through the route.');
   });
   $('#tr-old').textContent = BOUND.A; $('#tr-new').textContent = TRANSFER.A; $('#tr-exact').textContent = EX.A;
-  const trReady = () => { $('#tr-go').disabled = !(document.querySelector('input[name=t1]:checked') && document.querySelector('input[name=t2]:checked')); };
-  document.querySelectorAll('input[name=t1],input[name=t2]').forEach(r => r.addEventListener('change', trReady));
-  $('#tr-go').addEventListener('click', () => {
-    document.querySelectorAll('input[name=t1],input[name=t2]').forEach(r => { r.disabled = true; }); $('#tr-go').disabled = true;
+  const trReady = () => { $('#t-go').disabled = !(document.querySelector('input[name=t1]:checked') && document.querySelector('input[name=t2]:checked') && $('#t-why').value.trim().length >= 8); };
+  document.querySelectorAll('input[name=t1],input[name=t2]').forEach(r => r.addEventListener('change', trReady)); $('#t-why').addEventListener('input', trReady);
+  $('#t-go').addEventListener('click', () => {
+    document.querySelectorAll('input[name=t1],input[name=t2]').forEach(r => { r.disabled = true; }); $('#t-go').disabled = true; $('#t-why').disabled = true;
+    const routeCost = p => p.slice(1).reduce((s, v, i) => s + EDGES.find(e => e[0] === p[i] && e[1] === v)[2], 0);
+    const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
     const before = candidates('S', 1, BOUND), after = candidates('S', 1, BT);
-    $('#tr-out').innerHTML = `<div class="tw"><table><caption>One corridor ahead from S</caption><thead><tr><th scope="col">Path</th><th scope="col">Cost counted</th><th scope="col">Bound before</th><th scope="col">Score before</th><th scope="col">Bound now</th><th scope="col">Score now</th></tr></thead><tbody>` +
+    $('#t-out').innerHTML = `<div class="tw"><table><caption>One corridor ahead from S</caption><thead><tr><th scope="col">Path</th><th scope="col">Cost counted</th><th scope="col">Bound before</th><th scope="col">Score before</th><th scope="col">Bound now</th><th scope="col">Score now</th></tr></thead><tbody>` +
       before.map((c, i) => `<tr><td class="l">${pname(c.path)}</td><td>${c.counted}</td><td>${c.bound}</td><td>${c.score}</td><td>${after[i].bound}</td><td>${after[i].score}</td></tr>`).join('') +
-      `</tbody></table></div><p>The robot now drives S to ${first(1, BT)} first. Only the bound at A changed; every driving cost is the same.</p>`;
-    $('#tr-out').hidden = false; say(`One corridor ahead, the robot now drives S to ${first(1, BT)} first.`);
+      `</tbody></table></div><p>The robot now drives S to ${first(1, BT)} first. Only the bound at A changed; every driving cost is the same.</p>` +
+      `<p>Driving the whole route costs ${routeCost(['S', 'A', 'C', 'G'])} through A and ${routeCost(['S', 'B', 'D', 'G'])} through B, before and after: the corridors did not change, only the planner's estimate of what lies beyond A.</p>` +
+      `<p>Your reasoning: ${esc($('#t-why').value.trim())}</p>`;
+    $('#t-out').hidden = false; $('#t-out').focus(); say(`One corridor ahead, the robot now drives S to ${first(1, BT)} first.`);
   });
   drawMap(null);
 })();
