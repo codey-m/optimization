@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change the reference and watch the budget move</title>
+<!--
+  Wired 2026-12-29: linked from the solution of m1_ps2_p7 (cases_wave2.py), hosted by wire_widgets.py. The course copy is this file; the trial snapshot is
+  _workfiles/assignment-widget-pilots/doremi-reference.html in AID_MM. Assignment widget pilot suite, Wave 3: Decision-Making 1x PS2 DoReMi case, in its
+  debrief after the solution. Three fictional sources (not the case's), current losses held at (4, 3, 2), equal
+  starting shares, step size ln 2. The learner switches the reference model from (3, 1, 1) to (3, 2.5, 1).
+  One entropic mirror step on the excess losses: each share is multiplied by exp(step x excess) and renormalized.
+  Every excess loss in every preset is positive, so DoReMi's clipping at zero never acts here (checked below).
+  Load-time self-check: weights (2, 4, 2) and (2, sqrt 2, 2), shares sum to 1, and a common shift of the reference
+  leaves the shares unchanged (normalization cancels the common factor); writes data-checks="ok".
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--pick:#A31F34;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:56rem;margin:0 auto;padding:clamp(.8rem,3vw,1.4rem)}
+  h1{font-size:clamp(1.3rem,3vw,1.7rem);line-height:1.2;margin:0 0 .4rem}
+  h2{font-size:1.08rem;margin:1.1rem 0 .35rem}
+  p{margin:.4rem 0;max-width:70ch}
+  .tw{overflow-x:auto;max-width:100%}
+  table{border-collapse:collapse;margin:.5rem 0;font-size:.95rem}
+  th,td{border:1px solid var(--line);padding:.3rem .65rem;text-align:right}
+  th[scope=row]{text-align:left}
+  caption{text-align:left;font-weight:600;padding-bottom:.2rem}
+  td.changed{outline:3px solid var(--pick);outline-offset:-3px}
+  button{font:inherit;min-height:44px;padding:.35rem .9rem;border-radius:.45rem;border:1px solid var(--pick);background:#fff;color:var(--pick);cursor:pointer}
+  button.primary,button[aria-pressed=true]{background:var(--pick);color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  fieldset{border:1px solid var(--line);border-radius:.6rem;padding:.5rem .8rem;margin:.6rem 0}
+  legend{font-weight:600;padding:0 .3rem}
+  .opts{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem}
+  .opts label{display:inline-flex;align-items:center;gap:.4rem;min-height:44px}
+  .row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0}
+  textarea{font:inherit;width:100%;max-width:40rem;min-height:4.5rem;padding:.4rem;border:1px solid var(--line);border-radius:.4rem}
+  .card{border:1px solid var(--line);border-radius:.6rem;padding:.5rem .8rem;margin:.5rem 0}
+  .note{color:var(--mute);font-size:.92rem}
+  @media (max-width:560px){th,td{padding:.25rem .4rem;font-size:.88rem}}
+  .sr{position:absolute;left:-9999px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Change the reference and watch the budget move</h1>
+  <p>A training team splits its budget among three sources of text. Each source's excess loss is the current model's
+    loss minus a reference model's loss. One mirror step from equal shares multiplies each share by
+    2<sup>excess loss</sup> (step size ln 2) and renormalizes. The current model stays the same throughout.</p>
+  <div class="row" role="group" aria-label="Reference model">
+    <button id="ref-1" aria-pressed="true">Reference 1</button>
+    <button id="ref-2" aria-pressed="false" disabled>Reference 2</button>
+  </div>
+  <div class="tw"><table>
+    <caption id="cap"></caption>
+    <thead><tr><th scope="col">Source</th><th scope="col">Current loss</th><th scope="col">Reference loss</th><th scope="col">Excess loss</th><th scope="col">Weight after the step</th><th scope="col">Share</th></tr></thead>
+    <tbody id="body"></tbody>
+  </table></div>
+
+  <fieldset id="predict">
+    <legend>Predict: reference 2 has loss 2.5 on textbooks instead of 1, and the same losses elsewhere. Which source loses share?</legend>
+    <div class="opts">
+      <label><input type="radio" id="pr-0" name="pr" value="0"> Forum posts</label>
+      <label><input type="radio" id="pr-1" name="pr" value="1"> Textbooks</label>
+      <label><input type="radio" id="pr-2" name="pr" value="2"> News</label>
+      <label><input type="radio" id="pr-none" name="pr" value="none"> None</label>
+    </div>
+    <div class="row"><button id="lock" class="primary" disabled>Lock in and switch the reference</button></div>
+  </fieldset>
+  <p id="what" class="card" hidden aria-live="polite"></p>
+
+  <section id="transfer" hidden>
+    <h2>Shift every reference loss</h2>
+    <p id="tr-facts"></p>
+    <fieldset>
+      <legend>What happens to the three shares?</legend>
+      <div class="opts">
+        <label><input type="radio" id="t-up" name="t" value="up"> every share grows</label>
+        <label><input type="radio" id="t-same" name="t" value="same"> the shares stay the same</label>
+        <label><input type="radio" id="t-down" name="t" value="down"> every share shrinks</label>
+        <label><input type="radio" id="t-mixed" name="t" value="mixed"> some grow and some shrink</label>
+      </div>
+    </fieldset>
+    <label for="t-why"><b>Why?</b> Write your reasoning before you check.</label>
+    <textarea id="t-why"></textarea>
+    <div class="row"><button id="t-go" class="primary" disabled>Check</button></div>
+    <div id="t-out" class="card" hidden></div>
+  </section>
+  <p id="status" role="status" class="sr"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const NAMES = ['Forum posts', 'Textbooks', 'News'];
+  const CURRENT = [4, 3, 2], ETA = Math.LN2;
+  const REFS = {1: [3, 1, 1], 2: [3, 2.5, 1]};
+  const TR = {current: [3, 2, 4], ref: [2, 1, 2], shift: 0.5};
+  const step = (cur, ref) => {
+    const ex = cur.map((c, i) => c - ref[i]), w = ex.map(e => Math.exp(ETA * e) / 3), z = w.reduce((a, b) => a + b, 0);
+    return {ex, w: w.map(v => v * 3), share: w.map(v => v / z)};        // weights shown from a start of 1 each
+  };
+  const close = (a, b) => Math.abs(a - b) < 1e-9;
+  const s1 = step(CURRENT, REFS[1]), s2 = step(CURRENT, REFS[2]);
+  const t0 = step(TR.current, TR.ref), t1 = step(TR.current, TR.ref.map(r => r + TR.shift));
+  const checks = [
+    [2, 4, 2].every((v, i) => close(s1.w[i], v)), [2, Math.SQRT2, 2].every((v, i) => close(s2.w[i], v)),
+    [s1, s2, t0, t1].every(s => close(s.share.reduce((a, b) => a + b, 0), 1)),
+    [s1, s2, t0, t1].every(s => s.ex.every(e => e > 0)),                // clipping at zero never acts
+    t0.share.every((v, i) => close(v, t1.share[i])) && t1.w.every((v, i) => close(v / t0.w[i], Math.pow(2, -TR.shift))),
+    s2.share[1] < s1.share[1] && s2.share[0] > s1.share[0] && s2.share[2] > s1.share[2],
+  ];
+  document.body.dataset.checks = checks.every(Boolean) ? 'ok' : 'fail';
+
+  const f = v => close(v, Math.SQRT2) ? '√2 ≈ 1.414' : (+v.toFixed(3)).toString();
+  const say = s => { $('#status').textContent = s; };
+  let ref = 1;
+  function render() {
+    const s = step(CURRENT, REFS[ref]);
+    $('#ref-1').setAttribute('aria-pressed', String(ref === 1)); $('#ref-2').setAttribute('aria-pressed', String(ref === 2));
+    $('#cap').textContent = `Reference ${ref}`;
+    $('#body').innerHTML = NAMES.map((n, i) => { const ch = ref === 2 && REFS[1][i] !== REFS[2][i] ? ' class="changed"' : '';
+      return `<tr><th scope="row">${n}</th><td>${CURRENT[i]}</td><td${ch}>${REFS[ref][i]}</td><td>${f(s.ex[i])}</td><td>${f(s.w[i])}</td><td>${(s.share[i] * 100).toFixed(1)}%</td></tr>`; }).join('');
+  }
+  document.querySelectorAll('input[name=pr]').forEach(r => r.addEventListener('change', () => { $('#lock').disabled = false; }));
+  $('#lock').addEventListener('click', () => {
+    document.querySelectorAll('input[name=pr]').forEach(r => { r.disabled = true; });
+    $('#lock').disabled = true; $('#lock').textContent = 'Prediction locked';
+    $('#ref-2').disabled = false; ref = 2; render();
+    $('#what').textContent = `Only the textbooks' reference loss changed. Its excess loss fell from ${f(s1.ex[1])} to ${f(s2.ex[1])}, so its weight fell from ${f(s1.w[1])} to ${f(s2.w[1])}. ` +
+      `Textbooks' share went from ${(s1.share[1] * 100).toFixed(1)}% to ${(s2.share[1] * 100).toFixed(1)}%, and the other two gained after renormalizing. The current model did not change.`;
+    $('#what').hidden = false; $('#transfer').hidden = false; say('Reference 2 shown.');
+  });
+  $('#ref-1').addEventListener('click', () => { ref = 1; render(); say('Reference 1.'); });
+  $('#ref-2').addEventListener('click', () => { ref = 2; render(); say('Reference 2.'); });
+
+  $('#tr-facts').textContent = `A different model has current losses ${TR.current.join(', ')} and a reference with losses ${TR.ref.join(', ')}. ` +
+    `A new reference is worse by ${TR.shift} on every source: ${TR.ref.map(r => r + TR.shift).join(', ')}. The step is the same.`;
+  const tReady = () => { $('#t-go').disabled = !(document.querySelector('input[name=t]:checked') && $('#t-why').value.trim().length >= 8); };
+  document.querySelectorAll('input[name=t]').forEach(r => r.addEventListener('change', tReady)); $('#t-why').addEventListener('input', tReady);
+  $('#t-go').addEventListener('click', () => {
+    document.querySelectorAll('input[name=t]').forEach(r => { r.disabled = true; }); $('#t-go').disabled = true;
+    const row = (l, s) => `<tr><th scope="row">${l}</th>${s.ex.map(e => `<td>${f(e)}</td>`).join('')}${s.w.map(w => `<td>${f(w)}</td>`).join('')}${s.share.map(v => `<td>${(v * 100).toFixed(1)}%</td>`).join('')}</tr>`;
+    $('#t-out').innerHTML = `<div class="tw"><table><caption>Before and after the shift</caption><thead><tr><th scope="col">Reference</th><th scope="col" colspan="3">Excess losses</th><th scope="col" colspan="3">Weights</th><th scope="col" colspan="3">Shares</th></tr></thead><tbody>` +
+      row('Original', t0) + row(`Shifted by ${TR.shift}`, t1) + `</tbody></table></div>` +
+      `<p>Every excess loss fell by ${TR.shift}, so every weight was multiplied by the same factor, 2<sup>−${TR.shift}</sup>. Renormalizing divides that factor out, and the shares stay the same. The step responds to differences between sources' excess losses, not to their level. Here all excess losses stay positive, so DoReMi's clipping at zero never acts. If a shift pushed some sources' excess loss below zero and not others, clipping would treat them differently, and the shares could change.</p>`;
+    $('#t-out').hidden = false;
+    $('#t-why').disabled = true;
+    { const ch = document.querySelector('input[name=t]:checked'), mine = document.createElement('p');
+      mine.textContent = `Your answer: ${ch.parentElement.textContent.trim()}. Your reasoning: ${$('#t-why').value.trim()}`;
+      $('#t-out').prepend(mine); }
+ say('Transfer answer shown.');
+  });
+  render();
+})();
+</script>
+</body>
+</html>

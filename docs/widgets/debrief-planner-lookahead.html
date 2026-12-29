@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>See where the planner stops looking</title>
+<!--
+  Wired 2026-12-29: linked from the solution of m3_ps2_p5 (make_psets.py), hosted by wire_widgets.py. The course copy is this file; the trial snapshot is
+  _workfiles/assignment-widget-pilots/robot-planning.html in AID_MM. Assignment widget pilot suite, Wave 2: Decision-Making 3x PS2 closing case (m3_ps2_p5),
+  placed after the solution. Independent two-route map; no number of the graded case appears.
+  The planner looks a fixed number of corridors ahead (one, or exactly two with early stopping at the dock), scores
+  each candidate path as the cost already counted plus the lower bound at its endpoint, and drives the first corridor
+  of the best candidate. Forecast scores and the cost actually driven are kept apart on screen and in text.
+  Every number is computed from the graph below. Load-time self-check: each bound is at most the exact remaining
+  cost (computed separately by a backward shortest-path pass), the suite's scores and realized costs, an early stop
+  at the dock, and the transfer; it writes data-checks="ok" on <body>.
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--pick:#A31F34;--focus:#1d5fb4}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:56rem;margin:0 auto;padding:clamp(.8rem,3vw,1.4rem)}
+  h1{font-size:clamp(1.3rem,3vw,1.7rem);line-height:1.2;margin:0 0 .4rem}
+  h2{font-size:1.08rem;margin:1.1rem 0 .35rem}
+  p{margin:.4rem 0;max-width:70ch}
+  .tw{overflow-x:auto;max-width:100%}
+  table{border-collapse:collapse;margin:.5rem 0;font-size:.95rem}
+  th,td{border:1px solid var(--line);padding:.3rem .65rem;text-align:right}
+  th[scope=row],td.l{text-align:left}
+  caption{text-align:left;font-weight:600;padding-bottom:.2rem}
+  tr.chosen{outline:3px solid var(--pick);outline-offset:-3px}
+  button{font:inherit;min-height:44px;padding:.35rem .9rem;border-radius:.45rem;border:1px solid var(--pick);background:#fff;color:var(--pick);cursor:pointer}
+  button.primary,button[aria-pressed=true]{background:var(--pick);color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  fieldset{border:1px solid var(--line);border-radius:.6rem;padding:.5rem .8rem;margin:.6rem 0}
+  legend{font-weight:600;padding:0 .3rem}
+  .opts{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem}
+  .opts label{display:inline-flex;align-items:center;gap:.4rem;min-height:44px}
+  .row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0}
+  .card{border:1px solid var(--line);border-radius:.6rem;padding:.5rem .8rem;margin:.5rem 0}
+  .driven{border:2px solid var(--ink);border-radius:.6rem;padding:.4rem .8rem;display:inline-block}
+  svg{width:100%;max-width:38rem;height:auto;display:block}
+  .note{color:var(--mute);font-size:.92rem}
+  @media (max-width:560px){th,td{padding:.25rem .4rem;font-size:.88rem}}
+  .sr{position:absolute;left:-9999px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>See where the planner stops looking</h1>
+  <p>A warehouse robot drives from the start S to the dock G. Each corridor has a driving cost. At every junction the
+    robot also knows a lower bound on what is left to drive from there: never more than the true remaining cost.</p>
+  <svg id="map" viewBox="0 0 600 230" role="img" aria-describedby="map-desc"></svg>
+  <p id="map-desc" class="note"></p>
+  <div class="tw"><table>
+    <caption>Corridors and bounds</caption>
+    <thead><tr><th scope="col">Corridor</th><th scope="col">Driving cost</th><th scope="col">Bound at its end</th></tr></thead>
+    <tbody id="map-body"></tbody>
+  </table></div>
+  <p>The planner lists every path that looks a fixed number of corridors ahead, or reaches the dock sooner. It scores
+    each path as the cost of the corridors it counts plus the bound at the path's end, then drives the first corridor
+    of the lowest score.</p>
+
+  <fieldset id="predict">
+    <legend>Predict: looking one corridor ahead, which corridor does the robot drive first?</legend>
+    <div class="opts">
+      <label><input type="radio" id="pr-A" name="pr" value="A"> S to A</label>
+      <label><input type="radio" id="pr-B" name="pr" value="B"> S to B</label>
+    </div>
+    <div class="row"><button id="lock" class="primary" disabled>Lock in my prediction</button></div>
+  </fieldset>
+
+  <section id="run" hidden>
+    <h2>Run the planner</h2>
+    <div class="row" role="group" aria-label="Lookahead">
+      <button id="h1" aria-pressed="true">Look one corridor ahead</button>
+      <button id="h2" aria-pressed="false">Look exactly two corridors ahead</button>
+    </div>
+    <div class="row">
+      <button id="step" class="primary">Drive the next corridor</button>
+      <button id="restart">Back to S</button>
+    </div>
+    <p id="where"></p>
+    <div class="tw"><table id="cands">
+      <caption id="cands-cap">Candidates</caption>
+      <thead><tr><th scope="col">Path</th><th scope="col">Cost counted</th><th scope="col">Bound at end</th><th scope="col">Score (forecast)</th><th scope="col">Planner</th></tr></thead>
+      <tbody id="cands-body"></tbody>
+    </table></div>
+    <p class="driven">Cost actually driven: <b id="driven">0</b> <span id="route" class="note"></span></p>
+    <div id="summary" class="card" hidden></div>
+  </section>
+
+  <section id="transfer" hidden>
+    <h2>A changed bound</h2>
+    <p>Keep the map. A better estimate tightens the bound at A from <span id="tr-old"></span> to <span id="tr-new"></span>,
+      still below the cheapest drive from A to the dock, which is <span id="tr-exact"></span>.</p>
+    <fieldset>
+      <legend>Looking one corridor ahead, which corridor does the robot drive first now?</legend>
+      <div class="opts">
+        <label><input type="radio" id="t1-A" name="t1" value="A"> S to A</label>
+        <label><input type="radio" id="t1-B" name="t1" value="B"> S to B</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Which part of a score changed?</legend>
+      <div class="opts">
+        <label><input type="radio" id="t2-cost" name="t2" value="cost"> the cost counted</label>
+        <label><input type="radio" id="t2-bound" name="t2" value="bound"> the bound at the end</label>
+        <label><input type="radio" id="t2-both" name="t2" value="both"> both</label>
+      </div>
+    </fieldset>
+    <div class="row"><button id="tr-go" class="primary" disabled>Check</button></div>
+    <div id="tr-out" class="card" hidden></div>
+  </section>
+  <p id="status" role="status" class="sr"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  /* ---------- the model ---------- */
+  const EDGES = [['S', 'A', 2], ['A', 'C', 2], ['C', 'G', 8], ['S', 'B', 3], ['B', 'D', 2], ['D', 'G', 2]];
+  const BOUND = {S: 0, A: 1, B: 2, C: 6, D: 1, G: 0};
+  const TRANSFER = {A: 4};
+  const out = n => EDGES.filter(e => e[0] === n);
+  const cost = (a, b) => EDGES.find(e => e[0] === a && e[1] === b)[2];
+
+  /* exact remaining cost, by a backward pass (independent of the planner) */
+  function exact() {
+    const d = {G: 0}; let changed = true;
+    while (changed) {
+      changed = false;
+      for (const [a, b, c] of EDGES) if (d[b] !== undefined && (d[a] === undefined || d[b] + c < d[a])) { d[a] = d[b] + c; changed = true; }
+    }
+    return d;
+  }
+  /* candidate paths from n: exactly k corridors, or fewer if the path reaches the dock */
+  function candidates(n, k, bound) {
+    const res = [];
+    (function walk(path, c) {
+      const last = path[path.length - 1];
+      if (path.length - 1 === k || last === 'G') { res.push({path, counted: c, bound: bound[last], score: c + bound[last]}); return; }
+      for (const [, b, w] of out(last)) walk(path.concat(b), c + w);
+    })([n], 0);
+    return res;
+  }
+  const best = cs => cs.reduce((m, c) => (c.score < m.score || (c.score === m.score && c.path.join() < m.path.join())) ? c : m);
+  function drive(k, bound) {
+    let n = 'S', total = 0; const route = ['S'], steps = [];
+    while (n !== 'G') {
+      const cs = candidates(n, k, bound), b = best(cs), next = b.path[1];
+      steps.push({at: n, cands: cs, pick: b}); total += cost(n, next); n = next; route.push(n);
+    }
+    return {route, total, steps};
+  }
+  const first = (k, bound) => drive(k, bound).route[1];
+
+  /* ---------- self-check ---------- */
+  const EX = exact(), BT = Object.assign({}, BOUND, TRANSFER);
+  const sc = (k, bound) => Object.fromEntries(candidates('S', k, bound).map(c => [c.path.join(''), c.score]));
+  const s1 = sc(1, BOUND), s2 = sc(2, BOUND), st = sc(1, BT), r1 = drive(1, BOUND), r2 = drive(2, BOUND);
+  const atD = candidates('D', 2, BOUND);
+  const checks = [
+    Object.keys(BOUND).every(n => BOUND[n] <= EX[n]) && Object.keys(BT).every(n => BT[n] <= EX[n]),
+    s1.SA === 3 && s1.SB === 5 && s2.SAC === 10 && s2.SBD === 6,
+    r1.total === 12 && r2.total === 7 && r1.route.join('') === 'SACG' && r2.route.join('') === 'SBDG',
+    atD.length === 1 && atD[0].path.join('') === 'DG' && atD[0].path.length === 2,     // early stop at the dock
+    st.SA === 6 && st.SB === 5 && first(1, BOUND) === 'A' && first(1, BT) === 'B',
+    EX.A === 10,
+  ];
+  document.body.dataset.checks = checks.every(Boolean) ? 'ok' : 'fail';
+
+  const say = s => { $('#status').textContent = s; };
+  const pname = p => p.join('–');
+
+  /* ---------- map ---------- */
+  const POS = {S: [50, 115], A: [210, 50], C: [390, 50], B: [210, 180], D: [390, 180], G: [550, 115]};
+  function drawMap(route) {
+    const svg = $('#map'), NS = 'http://www.w3.org/2000/svg'; svg.replaceChildren();
+    const el = (n, a, t) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (t !== undefined) e.textContent = t; svg.appendChild(e); return e; };
+    const on = (a, b) => route && route.some((n, i) => n === a && route[i + 1] === b);
+    for (const [a, b, c] of EDGES) {
+      const [x1, y1] = POS[a], [x2, y2] = POS[b];
+      el('line', {x1, y1, x2, y2, stroke: on(a, b) ? 'var(--pick)' : '#8a99a3', 'stroke-width': on(a, b) ? 6 : 3, 'stroke-dasharray': on(a, b) ? 'none' : '7 5'});
+      el('text', {x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 8, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 700, fill: '#182632'}, c);
+    }
+    for (const n in POS) {
+      const [x, y] = POS[n];
+      if (n === 'G') el('rect', {x: x - 22, y: y - 22, width: 44, height: 44, rx: 4, fill: '#fff', stroke: '#182632', 'stroke-width': 2.5});
+      else el('circle', {cx: x, cy: y, r: 22, fill: '#fff', stroke: '#182632', 'stroke-width': 2.5});
+      el('text', {x, y: y + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700}, n);
+      if (n !== 'S' && n !== 'G') el('text', {x, y: y + (y < 115 ? -30 : 42), 'text-anchor': 'middle', 'font-size': 13, fill: '#3d4f5c'}, 'bound ' + BOUND[n]);
+    }
+    $('#map-desc').textContent = 'Two routes. Through A: S to A costs 2, A to C 2, C to G 8. Through B: S to B costs 3, B to D 2, D to G 2. ' +
+      'Bounds: A 1, C 6, B 2, D 1. Driving costs are bold numbers on the corridors; the dock G is the square.' +
+      (route ? ` Driven so far: ${route.join(' to ')}.` : '');
+  }
+  $('#map-body').innerHTML = EDGES.map(([a, b, c]) => `<tr><th scope="row">${a} to ${b}</th><td>${c}</td><td>${BOUND[b]}</td></tr>`).join('');
+
+  /* ---------- the run ---------- */
+  let k = 1, at = 'S', driven = 0, route = ['S'];
+  const done = {1: null, 2: null};
+  function showCands() {
+    if (at === 'G') {
+      $('#where').textContent = 'The robot is at the dock.';
+      $('#cands-body').innerHTML = ''; $('#cands').hidden = true; return;
+    }
+    $('#cands').hidden = false;
+    const cs = candidates(at, k, BOUND), b = best(cs);
+    $('#where').textContent = `At ${at}, looking ${k === 1 ? 'one corridor' : 'exactly two corridors'} ahead (a path that reaches the dock sooner stops there).`;
+    $('#cands-cap').textContent = `Candidates from ${at}`;
+    $('#cands-body').innerHTML = cs.map(c => `<tr class="${c === b ? 'chosen' : ''}"><td class="l">${pname(c.path)}</td><td>${c.counted}</td><td>${c.bound}</td><td>${c.score}</td><td class="l">${c === b ? 'drives ' + c.path[0] + ' to ' + c.path[1] : ''}</td></tr>`).join('');
+  }
+  function render() {
+    $('#h1').setAttribute('aria-pressed', String(k === 1)); $('#h2').setAttribute('aria-pressed', String(k === 2));
+    $('#driven').textContent = driven;
+    $('#route').textContent = route.length > 1 ? `(route ${route.join('–')})` : '';
+    $('#step').disabled = at === 'G';
+    drawMap(route.length > 1 ? route : null); showCands();
+  }
+  function restart() { at = 'S'; driven = 0; route = ['S']; render(); }
+  $('#h1').addEventListener('click', () => { k = 1; restart(); say('Looking one corridor ahead. Back at S.'); });
+  $('#h2').addEventListener('click', () => { k = 2; restart(); say('Looking exactly two corridors ahead. Back at S.'); });
+  $('#restart').addEventListener('click', () => { restart(); say('Back at S.'); });
+  $('#step').addEventListener('click', () => {
+    const b = best(candidates(at, k, BOUND)), next = b.path[1];
+    driven += cost(at, next); route.push(next); at = next; render();
+    say(`Drove to ${next}. Cost driven ${driven}.`);
+    if (at === 'G') { done[k] = {route: route.slice(), total: driven}; summarize(); }
+  });
+  function summarize() {
+    const lines = [1, 2].filter(h => done[h]).map(h => {
+      const s = candidates('S', h, BOUND), b = best(s);
+      return `<p>Looking ${h === 1 ? 'one corridor' : 'two corridors'} ahead: the best first score was ${b.score} (a forecast), and the robot drove ${done[h].route.join('–')} for a cost of <b>${done[h].total}</b>.</p>`;
+    });
+    $('#summary').innerHTML = lines.join('') + (done[1] && done[2] ? '' : '<p class="note">Run the other lookahead to compare.</p>');
+    $('#summary').hidden = false;
+    if (done[1] && done[2]) $('#transfer').hidden = false;
+  }
+
+  /* ---------- predict, transfer ---------- */
+  document.querySelectorAll('input[name=pr]').forEach(r => r.addEventListener('change', () => { $('#lock').disabled = false; }));
+  $('#lock').addEventListener('click', () => {
+    document.querySelectorAll('input[name=pr]').forEach(r => { r.disabled = true; });
+    $('#lock').disabled = true; $('#lock').textContent = 'Prediction locked';
+    $('#run').hidden = false; render(); say('Prediction locked. Step through the route.');
+  });
+  $('#tr-old').textContent = BOUND.A; $('#tr-new').textContent = TRANSFER.A; $('#tr-exact').textContent = EX.A;
+  const trReady = () => { $('#tr-go').disabled = !(document.querySelector('input[name=t1]:checked') && document.querySelector('input[name=t2]:checked')); };
+  document.querySelectorAll('input[name=t1],input[name=t2]').forEach(r => r.addEventListener('change', trReady));
+  $('#tr-go').addEventListener('click', () => {
+    document.querySelectorAll('input[name=t1],input[name=t2]').forEach(r => { r.disabled = true; }); $('#tr-go').disabled = true;
+    const before = candidates('S', 1, BOUND), after = candidates('S', 1, BT);
+    $('#tr-out').innerHTML = `<div class="tw"><table><caption>One corridor ahead from S</caption><thead><tr><th scope="col">Path</th><th scope="col">Cost counted</th><th scope="col">Bound before</th><th scope="col">Score before</th><th scope="col">Bound now</th><th scope="col">Score now</th></tr></thead><tbody>` +
+      before.map((c, i) => `<tr><td class="l">${pname(c.path)}</td><td>${c.counted}</td><td>${c.bound}</td><td>${c.score}</td><td>${after[i].bound}</td><td>${after[i].score}</td></tr>`).join('') +
+      `</tbody></table></div><p>The robot now drives S to ${first(1, BT)} first. Only the bound at A changed; every driving cost is the same.</p>`;
+    $('#tr-out').hidden = false; say(`One corridor ahead, the robot now drives S to ${first(1, BT)} first.`);
+  });
+  drawMap(null);
+})();
+</script>
+</body>
+</html>
