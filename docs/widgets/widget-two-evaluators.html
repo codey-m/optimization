@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replay or let customers respond</title>
+<!--
+  Wired 2026-12-29 (staged, unpublished): opener of the Decision-Making 4x PS2 closing case "Can a better strategy make
+  you easier to beat?" (m4_ps2_p4), placed by make_psets.py from the problem spec's opener and hosted by wire_widgets.py.
+  Merged from the standalone pilot pilots/pilot-replay-or-respond.html (kept until integrated verification passes);
+  the earlier slider version is reserved in pilots/reserve-two-evaluators-slider.html. Tests: two-evaluators/.
+
+  Default mode: a short participation exercise before the case. Two equally frequent customer types; each takes
+  its standard settlement or negotiates with an automated agent, whichever pays it more. The learner predicts which
+  type switches when the agent's script changes, then inspects each type's two options before and after.
+  No aggregate payment appears in this mode.
+
+  ?mode=debrief: after the graded solution. Adds the company's mean payment per original customer in three stages
+  (baseline, proposed script with yesterday's choices, customers reconsider), each after a prediction, on the same
+  ten customers and the same denominator, then a transfer case whose new payments stay on the same side of each
+  type's standard settlement.
+
+  Independent example throughout: no number of the graded card game appears. Every number shown is computed by
+  the model below. Load-time self-check: baseline equals replay when the scripts match, and the two successive
+  differences add to the total change; it writes data-checks="ok" on <body>. Amounts are in hundreds of dollars.
+-->
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#182632;--mute:#3d4f5c;--line:#c5d0d6;--t1:#6d3fc7;--t2:#b35900;--good:#1f6f43;--focus:#1d5fb4;--red:#A31F34}
+  body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+  main{max-width:56rem;margin:0 auto;padding:clamp(.8rem,3vw,1.4rem)}
+  h1{font-size:clamp(1.3rem,3vw,1.7rem);line-height:1.2;margin:0 0 .4rem}
+  h2{font-size:1.08rem;margin:1.1rem 0 .35rem}
+  p{margin:.4rem 0;max-width:70ch}
+  .tw{overflow-x:auto;max-width:100%}
+  table{border-collapse:collapse;margin:.5rem 0;font-size:.95rem}
+  @media (max-width:560px){th,td{padding:.25rem .4rem;font-size:.88rem}}
+  th,td{border:1px solid var(--line);padding:.3rem .65rem;text-align:right}
+  th[scope=row]{text-align:left}
+  caption{text-align:left;font-weight:600;padding-bottom:.2rem}
+  button{font:inherit;min-height:44px;padding:.35rem .9rem;border-radius:.45rem;border:1px solid var(--red);background:#fff;color:var(--red);cursor:pointer}
+  button.primary{background:var(--red);color:#fff}
+  button[aria-pressed=true]{background:var(--red);color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  fieldset{border:1px solid var(--line);border-radius:.6rem;padding:.5rem .8rem;margin:.6rem 0}
+  legend{font-weight:600;padding:0 .3rem}
+  .opts{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem}
+  .opts label{display:inline-flex;align-items:center;gap:.4rem;min-height:44px}
+  .row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0}
+  svg{width:100%;height:auto;display:block;max-width:40rem}
+  .card{border:1px solid var(--line);border-radius:.6rem;padding:.5rem .8rem;margin:.5rem 0}
+  .reading{font-size:1.05rem}
+  .reading b{font-variant-numeric:tabular-nums}
+  textarea{font:inherit;width:100%;max-width:40rem;min-height:4.5rem;padding:.4rem;border:1px solid var(--line);border-radius:.4rem}
+  .note{color:var(--mute);font-size:.92rem}
+  .sr{position:absolute;left:-9999px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Replay or let customers respond</h1>
+  <p>A company settles claims in one of two ways. A customer can take the standard settlement, or negotiate with an
+    automated agent. The agent cannot tell a customer's type, but what a negotiation pays depends on it. Each
+    customer picks whichever option pays them more. The company wants to pay as little as it can.</p>
+
+  <div class="tw"><table id="facts">
+    <caption>What each option pays a customer (hundreds of dollars)</caption>
+    <thead><tr><th scope="col">Customer type</th><th scope="col">Share of customers</th><th scope="col">Standard settlement</th><th scope="col">Negotiation, current script</th><th scope="col">Negotiation, proposed script</th></tr></thead>
+    <tbody id="facts-body"></tbody>
+  </table></div>
+
+  <h2>Ten customers today</h2>
+  <svg id="pop" viewBox="0 0 640 200" role="img" aria-describedby="pop-desc"></svg>
+  <p id="pop-desc" class="note"></p>
+
+  <fieldset id="predict">
+    <legend>Predict: the agent switches to the proposed script. Which customers change their choice?</legend>
+    <div class="opts">
+      <label><input type="radio" id="switch-none" name="switch" value="none"> Neither type</label>
+      <label><input type="radio" id="switch-1" name="switch" value="1"> Type 1 only</label>
+      <label><input type="radio" id="switch-2" name="switch" value="2"> Type 2 only</label>
+      <label><input type="radio" id="switch-both" name="switch" value="both"> Both types</label>
+    </div>
+    <div class="row"><button id="lock" class="primary" disabled>Lock in my prediction</button></div>
+  </fieldset>
+
+  <section id="inspect" hidden>
+    <h2>Inspect each type's two options</h2>
+    <div class="row">
+      <button id="show-1" aria-pressed="false">Type 1</button>
+      <button id="show-2" aria-pressed="false">Type 2</button>
+      <button id="apply" class="primary">Switch to the proposed script</button>
+    </div>
+    <div id="detail" class="card" aria-live="polite"></div>
+    <p id="verdict" class="note"></p>
+    <label for="explain-1"><b>In a sentence:</b> which customers would yesterday's records contain, and which customers will the proposed script actually meet?</label>
+    <textarea id="explain-1"></textarea>
+    <p class="note">What you write stays on this page.</p>
+  </section>
+
+  <section id="debrief" hidden>
+    <h2>What the company pays</h2>
+    <p>Each reading divides the company's total payment by the same ten customers, whether or not they negotiate.</p>
+    <div class="card reading" id="stage-1"></div>
+
+    <fieldset id="p2" hidden>
+      <legend>Predict: keep yesterday's choices and apply the proposed script. Compared with the baseline, the mean payment is</legend>
+      <div class="opts">
+        <label><input type="radio" id="p2-lower" name="p2" value="lower"> lower</label>
+        <label><input type="radio" id="p2-same" name="p2" value="same"> the same</label>
+        <label><input type="radio" id="p2-higher" name="p2" value="higher"> higher</label>
+      </div>
+      <div class="row"><button id="reveal-2" class="primary" disabled>Replay</button></div>
+    </fieldset>
+    <div class="card reading" id="stage-2" tabindex="-1" hidden></div>
+
+    <fieldset id="p3" hidden>
+      <legend>Predict: now customers reconsider. Compared with the replay, the mean payment is</legend>
+      <div class="opts">
+        <label><input type="radio" id="p3-lower" name="p3" value="lower"> lower</label>
+        <label><input type="radio" id="p3-same" name="p3" value="same"> the same</label>
+        <label><input type="radio" id="p3-higher" name="p3" value="higher"> higher</label>
+      </div>
+      <div class="row"><button id="reveal-3" class="primary" disabled>Let customers respond</button></div>
+    </fieldset>
+    <div class="card reading" id="stage-3" tabindex="-1" hidden></div>
+    <div class="tw"><table id="split" hidden>
+      <caption>The change, in two steps (hundreds of dollars per customer)</caption>
+      <tbody id="split-body"></tbody>
+    </table></div>
+
+    <section id="transfer" hidden>
+      <h2>A new proposal</h2>
+      <p id="transfer-facts"></p>
+      <fieldset>
+        <legend>Do the replay and the response give the same mean payment?</legend>
+        <div class="opts">
+          <label><input type="radio" id="tr-yes" name="tr" value="yes"> Yes</label>
+          <label><input type="radio" id="tr-no" name="tr" value="no"> No</label>
+        </div>
+      </fieldset>
+      <label for="explain-2"><b>Why?</b></label>
+      <textarea id="explain-2"></textarea>
+      <div class="row"><button id="reveal-tr" class="primary" disabled>Check</button></div>
+      <div id="transfer-out" class="card" tabindex="-1" hidden></div>
+    </section>
+  </section>
+
+  <p id="status" role="status" class="sr"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s), NS = 'http://www.w3.org/2000/svg';
+  const debrief = new URLSearchParams(location.search).get('mode') === 'debrief';
+
+  /* ---------- the model ---------- */
+  const TYPES = [{id: 1, standard: 4, count: 5}, {id: 2, standard: 1, count: 5}];
+  const N = TYPES.reduce((s, t) => s + t.count, 0);              // the fixed denominator
+  const SCRIPTS = {current: [5, 0], proposed: [3, 3], transfer: [4.5, 0.5]};
+  const choice = (t, script) => SCRIPTS[script][t.id - 1] > t.standard ? 'agent' : 'standard';
+  const pays = (t, script, chosen) => chosen === 'agent' ? SCRIPTS[script][t.id - 1] : t.standard;
+  /* mean payment per original customer: pay under `script`, with each type's choice made against `choicesFrom` */
+  const mean = (script, choicesFrom) => TYPES.reduce((s, t) => s + t.count * pays(t, script, choice(t, choicesFrom)), 0) / N;
+  const switches = (from, to) => TYPES.filter(t => choice(t, from) !== choice(t, to)).map(t => t.id);
+
+  const R = {base: mean('current', 'current'), replay: mean('proposed', 'current'), respond: mean('proposed', 'proposed'),
+             trReplay: mean('transfer', 'current'), trRespond: mean('transfer', 'transfer')};
+  R.policy = R.replay - R.base; R.response = R.respond - R.replay;
+  const close = (a, b) => Math.abs(a - b) < 1e-12;
+  /* independent path: list the ten customers one by one and let each take the larger of its two options */
+  const people = TYPES.flatMap(t => Array.from({length: t.count}, () => ({type: t.id - 1, standard: t.standard})));
+  const byList = (script, choicesFrom) => people.reduce((s, c) => {
+    const negotiates = SCRIPTS[choicesFrom][c.type] > c.standard;
+    return s + (negotiates ? SCRIPTS[script][c.type] : c.standard);
+  }, 0) / people.length;
+  const names = Object.keys(SCRIPTS);
+  const checks = [
+    people.length === N,
+    names.every(a => names.every(b => close(mean(a, b), byList(a, b)))),
+    /* baseline equals replay when the policies match */
+    close(byList('current', 'current'), R.base),
+    /* the two successive differences add to the total change */
+    close(R.policy + R.response, byList('proposed', 'proposed') - byList('current', 'current')),
+    /* the transfer script keeps every type on the same side of its standard settlement */
+    close(R.trReplay, R.trRespond) && switches('current', 'transfer').length === 0,
+    /* the readings the pilot suite states: 3 at baseline, 2 on replay, 3.5 when customers reconsider; both types switch */
+    close(R.base, 3) && close(R.replay, 2) && close(R.respond, 3.5) && switches('current', 'proposed').length === 2,
+  ];
+  document.body.dataset.checks = checks.every(Boolean) ? 'ok' : 'fail';
+  document.body.dataset.readings = [R.base, R.replay, R.respond].join(',');
+
+  const fmt = v => (Math.round(v * 100) / 100).toString();
+  const usd = v => '$' + Math.round(v * 100);
+  const say = s => { $('#status').textContent = s; };
+
+  /* ---------- facts table ---------- */
+  $('#facts-body').innerHTML = TYPES.map(t =>
+    `<tr><th scope="row">Type ${t.id} (${t.id === 1 ? 'circles' : 'squares'})</th><td>${t.count} of ${N}</td><td>${fmt(t.standard)}</td>` +
+    `<td>${fmt(SCRIPTS.current[t.id - 1])}</td><td>${fmt(SCRIPTS.proposed[t.id - 1])}</td></tr>`).join('');
+
+  /* ---------- population picture ---------- */
+  let shown = 'current', focus = null;
+  function drawPop() {
+    const svg = $('#pop'); svg.replaceChildren();
+    const mk = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); (p || svg).appendChild(e); return e; };
+    const bins = [['standard', 'Standard settlement', 10], ['agent', 'Negotiates with the agent', 330]];
+    for (const [key, label, x] of bins) {
+      mk('rect', {x, y: 8, width: 300, height: 184, rx: 10, fill: '#fff', stroke: '#c5d0d6'});
+      mk('text', {x: x + 12, y: 32, 'font-size': 16, fill: '#3d4f5c'}).textContent = label;
+      let k = 0;
+      for (const t of TYPES) {
+        if (choice(t, shown) !== key) continue;
+        for (let i = 0; i < t.count; i++, k++) {
+          const cx = x + 34 + (k % 5) * 56, cy = 75 + Math.floor(k / 5) * 64;
+          const dim = focus && focus !== t.id;
+          const g = mk('g', {opacity: dim ? 0.3 : 1});
+          if (t.id === 1) mk('circle', {cx, cy, r: 20, fill: '#fff', stroke: 'var(--t1)', 'stroke-width': 4}, g);
+          else mk('rect', {x: cx - 19, y: cy - 19, width: 38, height: 38, rx: 3, fill: '#fff', stroke: 'var(--t2)', 'stroke-width': 4}, g);
+          mk('text', {x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, fill: '#182632'}, g).textContent = t.id;
+        }
+      }
+    }
+    const where = TYPES.map(t => `type ${t.id} (${t.count} customers) ${choice(t, shown) === 'agent' ? 'negotiate' : 'take the standard settlement'}`).join('; ');
+    $('#pop-desc').textContent = `Under the ${shown} script: ${where}.`;
+  }
+
+  /* ---------- participation exercise ---------- */
+  let predicted = null, applied = false;
+  document.querySelectorAll('input[name=switch]').forEach(r => r.addEventListener('change', () => { $('#lock').disabled = false; }));
+  $('#lock').addEventListener('click', () => {
+    predicted = document.querySelector('input[name=switch]:checked').value;
+    document.querySelectorAll('input[name=switch]').forEach(r => { r.disabled = true; });
+    $('#lock').disabled = true; $('#lock').textContent = 'Prediction locked';
+    $('#inspect').hidden = false;
+    detail(); $('#show-1').focus();
+    say('Prediction locked. Inspect each type, then switch scripts.');
+  });
+  function detail() {
+    if (!focus) { $('#detail').textContent = 'Choose a type to see the two options it compares.'; return; }
+    const t = TYPES[focus - 1];
+    const line = s => {
+      const c = choice(t, s);
+      return `<p><b>${s === 'current' ? 'Current' : 'Proposed'} script.</b> Standard settlement ${fmt(t.standard)}, negotiation ${fmt(SCRIPTS[s][t.id - 1])}. ` +
+        `Type ${t.id} ${c === 'agent' ? 'negotiates' : 'takes the standard settlement'}.</p>`;
+    };
+    $('#detail').innerHTML = line('current') + (applied ? line('proposed') : '<p class="note">Switch scripts to see the second comparison.</p>');
+  }
+  for (const id of [1, 2]) $('#show-' + id).addEventListener('click', () => {
+    focus = focus === id ? null : id;
+    for (const j of [1, 2]) $('#show-' + j).setAttribute('aria-pressed', String(focus === j));
+    drawPop(); detail();
+  });
+  $('#apply').addEventListener('click', () => {
+    applied = !applied; shown = applied ? 'proposed' : 'current';
+    $('#apply').textContent = applied ? 'Back to the current script' : 'Switch to the proposed script';
+    drawPop(); detail();
+    const sw = switches('current', 'proposed');
+    const truth = sw.length === 2 ? 'both' : sw.length === 0 ? 'none' : String(sw[0]);
+    if (applied) {
+      const names = {none: 'neither type', 1: 'type 1 only', 2: 'type 2 only', both: 'both types'};
+      $('#verdict').textContent = `Customers who changed their choice: ${names[truth]}. You predicted ${names[predicted]}.`;
+      if (debrief) startDebrief();
+    }
+    say(applied ? $('#pop-desc').textContent : 'Back to the current script.');
+  });
+
+  /* ---------- debrief: three readings on one denominator ---------- */
+  function reading(script, choicesFrom, title) {
+    const parts = TYPES.map(t => `${t.count} × ${fmt(pays(t, script, choice(t, choicesFrom)))}`).join(' + ');
+    return `<p><b>${title}</b></p><p>(${parts}) ÷ ${N} = <b>${fmt(mean(script, choicesFrom))}</b>, that is ${usd(mean(script, choicesFrom))} per customer.</p>`;
+  }
+  let debriefStarted = false;
+  function startDebrief() {
+    if (debriefStarted) return; debriefStarted = true;
+    $('#debrief').hidden = false;
+    $('#stage-1').innerHTML = reading('current', 'current', 'Baseline: current script, customers choose against it.');
+    $('#p2').hidden = false;
+  }
+  for (const [name, btn] of [['p2', '#reveal-2'], ['p3', '#reveal-3'], ['tr', '#reveal-tr']])
+    document.querySelectorAll(`input[name=${name}]`).forEach(r => r.addEventListener('change', () => { $(btn).disabled = false; }));
+  const lockGroup = name => document.querySelectorAll(`input[name=${name}]`).forEach(r => { r.disabled = true; });
+  $('#reveal-2').addEventListener('click', () => {
+    lockGroup('p2'); $('#reveal-2').disabled = true;
+    $('#stage-2').hidden = false;
+    $('#stage-2').innerHTML = reading('proposed', 'current', "Replay: proposed script, yesterday's choices held.");
+    $('#p3').hidden = false; $('#stage-2').focus();
+    say(`Replay: ${fmt(R.replay)} per customer.`);
+  });
+  $('#reveal-3').addEventListener('click', () => {
+    lockGroup('p3'); $('#reveal-3').disabled = true;
+    $('#stage-3').hidden = false;
+    $('#stage-3').innerHTML = reading('proposed', 'proposed', 'Response: proposed script, customers choose against it.');
+    const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v));
+    $('#split-body').innerHTML =
+      `<tr><th scope="row">Script changes, choices held (replay minus baseline)</th><td>${sign(R.policy)}</td></tr>` +
+      `<tr><th scope="row">Customers reconsider (response minus replay)</th><td>${sign(R.response)}</td></tr>` +
+      `<tr><th scope="row">Total (response minus baseline)</th><td>${sign(R.respond - R.base)}</td></tr>`;
+    $('#split').hidden = false;
+    const tr = SCRIPTS.transfer;
+    $('#transfer-facts').textContent = `Another proposed script pays type 1 ${fmt(tr[0])} and type 2 ${fmt(tr[1])}. ` +
+      `The standard settlements stay at ${fmt(TYPES[0].standard)} and ${fmt(TYPES[1].standard)}.`;
+    $('#transfer').hidden = false; $('#stage-3').focus();
+    say(`Response: ${fmt(R.respond)} per customer.`);
+  });
+  $('#reveal-tr').addEventListener('click', () => {
+    lockGroup('tr'); $('#reveal-tr').disabled = true;
+    $('#transfer-out').hidden = false;
+    $('#transfer-out').innerHTML = reading('transfer', 'current', "Replay: yesterday's choices held.") +
+      reading('transfer', 'transfer', 'Response: customers choose against the new script.') +
+      `<p>Customers who change their choice: ${switches('current', 'transfer').length === 0 ? 'none' : switches('current', 'transfer').map(i => 'type ' + i).join(' and ')}.</p>`;
+    $('#transfer-out').focus();
+    say(`Replay ${fmt(R.trReplay)}, response ${fmt(R.trRespond)}.`);
+  });
+
+  drawPop(); detail();
+})();
+</script>
+</body>
+</html>
